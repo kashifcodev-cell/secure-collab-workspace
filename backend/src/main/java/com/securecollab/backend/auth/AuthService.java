@@ -1,6 +1,8 @@
 package com.securecollab.backend.auth;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.UUID;
 
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -13,12 +15,18 @@ import com.securecollab.backend.user.UserRepository;
 @Service
 public class AuthService {
 
+	private static final int MAX_BCRYPT_UTF8_BYTES = 72;
+
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final JwtService jwtService;
+	private final String dummyPasswordHash;
 
-	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
 		this.userRepository = userRepository;
 		this.passwordEncoder = passwordEncoder;
+		this.jwtService = jwtService;
+		this.dummyPasswordHash = passwordEncoder.encode("timing-dummy-value-not-a-real-password");
 	}
 
 	@Transactional
@@ -40,5 +48,35 @@ public class AuthService {
 		catch (DataIntegrityViolationException ex) {
 			throw new EmailAlreadyUsedException();
 		}
+	}
+
+	@Transactional(readOnly = true)
+	public LoginResponse login(LoginRequest request) {
+		String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
+		String rawPassword = request.password();
+		boolean withinByteLimit = rawPassword.getBytes(StandardCharsets.UTF_8).length <= MAX_BCRYPT_UTF8_BYTES;
+
+		User user = userRepository.findByEmail(normalizedEmail).orElse(null);
+		if (user == null) {
+			// Perform a dummy hash check so timing is closer to an existing-user lookup
+			if (withinByteLimit) {
+				passwordEncoder.matches(rawPassword, dummyPasswordHash);
+			}
+			throw new InvalidCredentialsException();
+		}
+
+		if (!withinByteLimit || !passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
+			throw new InvalidCredentialsException();
+		}
+
+		String token = jwtService.generateAccessToken(user.getId());
+		return LoginResponse.bearer(token, jwtService.getExpirationSeconds(), UserResponse.from(user));
+	}
+
+	@Transactional(readOnly = true)
+	public UserResponse getCurrentUser(UUID userId) {
+		User user = userRepository.findById(userId)
+			.orElseThrow(InvalidCredentialsException::new);
+		return UserResponse.from(user);
 	}
 }
