@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError, getCurrentUser, type UserResponse } from './api/auth.ts';
 import { DashboardPage } from './components/DashboardPage.tsx';
 import { LoginPage } from './components/LoginPage.tsx';
+import { ProjectDetailsPage } from './components/ProjectDetailsPage.tsx';
 import { RegisterPage } from './components/RegisterPage.tsx';
 
 type View = 'login' | 'register' | 'dashboard';
@@ -14,8 +15,18 @@ function App() {
   const [isLoadingUser, setIsLoadingUser] = useState(false);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [profileRequestKey, setProfileRequestKey] = useState(0);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
   const [prefilledEmail, setPrefilledEmail] = useState('');
+
+  const handleUnauthorized = useCallback(() => {
+    setAccessToken(null);
+    setUser(null);
+    setSelectedProjectId(null);
+    setDashboardError(null);
+    setLoginNotice('Your session expired. Please log in again.');
+    setView('login');
+  }, []);
 
   useEffect(() => {
     if (!accessToken) {
@@ -35,11 +46,7 @@ function App() {
           return;
         }
         if (err instanceof ApiError && err.status === 401) {
-          setAccessToken(null);
-          setUser(null);
-          setDashboardError(null);
-          setLoginNotice('Your session expired. Please log in again.');
-          setView('login');
+          handleUnauthorized();
           return;
         }
         setDashboardError(
@@ -57,7 +64,7 @@ function App() {
     return () => {
       controller.abort();
     };
-  }, [accessToken, profileRequestKey]);
+  }, [accessToken, profileRequestKey, handleUnauthorized]);
 
   function handleRegistered(email: string) {
     setPrefilledEmail(email);
@@ -68,6 +75,7 @@ function App() {
   function handleLoginSuccess(token: string) {
     setLoginNotice(null);
     setUser(null);
+    setSelectedProjectId(null);
     setDashboardError(null);
     setAccessToken(token);
     setView('dashboard');
@@ -76,6 +84,7 @@ function App() {
   function handleLogout() {
     setAccessToken(null);
     setUser(null);
+    setSelectedProjectId(null);
     setDashboardError(null);
     setLoginNotice(null);
     setView('login');
@@ -114,12 +123,25 @@ function App() {
         />
       )}
 
-      {view === 'dashboard' && accessToken && (
+      {view === 'dashboard' && accessToken && selectedProjectId && (
+        <ProjectDetailsPage
+          accessToken={accessToken}
+          projectId={selectedProjectId}
+          onBack={() => setSelectedProjectId(null)}
+          onUnauthorized={handleUnauthorized}
+          onLogout={handleLogout}
+        />
+      )}
+
+      {view === 'dashboard' && accessToken && !selectedProjectId && (
         <DashboardPage
+          accessToken={accessToken}
           user={user}
-          isLoading={isLoadingUser}
-          error={dashboardError}
-          onRetry={handleRetryProfile}
+          isLoadingUser={isLoadingUser}
+          userError={dashboardError}
+          onRetryUser={handleRetryProfile}
+          onSelectProject={(projectId) => setSelectedProjectId(projectId)}
+          onUnauthorized={handleUnauthorized}
           onLogout={handleLogout}
         />
       )}

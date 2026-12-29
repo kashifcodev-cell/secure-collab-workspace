@@ -55,6 +55,13 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
 
   const fieldErrors = body?.details ?? {};
 
+  if (response.status === 404) {
+    return new ApiError(
+      404,
+      body?.error || 'The requested resource was not found.',
+    );
+  }
+
   if (response.status === 409) {
     return new ApiError(409, body?.error || 'Email is already registered.');
   }
@@ -84,7 +91,7 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   );
 }
 
-async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
+export async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
   let response: Response;
   try {
     response = await fetch(url, options);
