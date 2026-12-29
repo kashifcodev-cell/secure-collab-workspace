@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
+import com.securecollab.backend.project.ProjectNotFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -25,6 +26,12 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(EmailAlreadyUsedException.class)
 	public ResponseEntity<Map<String, String>> handleEmailAlreadyUsed(EmailAlreadyUsedException ex) {
 		return ResponseEntity.status(HttpStatus.CONFLICT)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(ProjectNotFoundException.class)
+	public ResponseEntity<Map<String, String>> handleProjectNotFound(ProjectNotFoundException ex) {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND)
 			.body(Map.of("error", ex.getMessage()));
 	}
 
