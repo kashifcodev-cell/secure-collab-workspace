@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -41,11 +42,13 @@ import com.securecollab.backend.auth.AuthService;
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
 import com.securecollab.backend.auth.EmailNotVerifiedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
+import com.securecollab.backend.auth.InvalidPasswordResetTokenException;
 import com.securecollab.backend.auth.InvalidRefreshTokenException;
 import com.securecollab.backend.auth.InvalidVerificationTokenException;
 import com.securecollab.backend.auth.JwtService;
 import com.securecollab.backend.auth.LoginRequest;
 import com.securecollab.backend.auth.LoginResponse;
+import com.securecollab.backend.auth.PasswordResetService;
 import com.securecollab.backend.auth.RefreshTokenCookieHelper;
 import com.securecollab.backend.auth.RegisterRequest;
 import com.securecollab.backend.auth.TooManyTwoFactorAttemptsException;
@@ -76,6 +79,9 @@ class AuthControllerTests {
 
 	@MockitoBean
 	private AuthRateLimitService authRateLimitService;
+
+	@MockitoBean
+	private PasswordResetService passwordResetService;
 
 	@Test
 	void registerReturnsCreatedUserWithoutPasswordHash() throws Exception {
@@ -451,6 +457,65 @@ class AuthControllerTests {
 			));
 
 		verify(authService).resendVerification("alice@example.com");
+	}
+
+	@Test
+	void forgotPasswordAlwaysReturnsGenericSuccessAndRespectsRateLimits() throws Exception {
+		mockMvc.perform(post("/api/auth/forgot-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"missing@example.com\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value(
+				"If an account exists for that email, a password reset link has been sent."
+			));
+
+		verify(passwordResetService).requestPasswordReset("missing@example.com");
+
+		doThrow(new RateLimitExceededException(AuthRateLimitService.GENERIC_LIMIT_MESSAGE))
+			.when(authRateLimitService).checkForgotPassword(any(), any());
+
+		mockMvc.perform(post("/api/auth/forgot-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"missing@example.com\"}"))
+			.andExpect(status().isTooManyRequests());
+	}
+
+	@Test
+	void resetPasswordValidatesPasswordRulesClearsEmailLimitAndRejectsInvalidToken() throws Exception {
+		// Too short
+		mockMvc.perform(post("/api/auth/reset-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"token\":\"tok-1\",\"password\":\"short\"}"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.details.password").exists());
+
+		// Over 72 UTF-8 bytes
+		String overLimit = "\uD83D\uDE00".repeat(19);
+		mockMvc.perform(post("/api/auth/reset-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"token\":\"tok-1\",\"password\":\"" + overLimit + "\"}"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.details.password").value("Password must be at most 72 bytes (UTF-8)"));
+
+		// Invalid token -> 400
+		when(passwordResetService.resetPassword("bad-tok", "ValidNewPass123!"))
+			.thenThrow(new InvalidPasswordResetTokenException());
+		mockMvc.perform(post("/api/auth/reset-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"token\":\"bad-tok\",\"password\":\"ValidNewPass123!\"}"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error").value("Invalid or expired password reset link."));
+
+		// Valid token -> 200 and clears per-email login rate limit
+		when(passwordResetService.resetPassword("good-tok", "ValidNewPass123!"))
+			.thenReturn("alice@example.com");
+		mockMvc.perform(post("/api/auth/reset-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"token\":\"good-tok\",\"password\":\"ValidNewPass123!\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value("Your password has been reset. Please log in with your new password."));
+
+		verify(authRateLimitService).resetLoginForPasswordReset(any(), eq("alice@example.com"));
 	}
 
 	@Test

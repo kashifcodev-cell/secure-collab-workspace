@@ -28,6 +28,10 @@ public class AuthRateLimitService {
 	private final int resendMaxPerEmail;
 	private final int twoFaLoginMaxPerIp;
 	private final int twoFaLoginMaxPerChallenge;
+	private final int forgotMaxPerIp;
+	private final int forgotMaxPerEmail;
+	private final int resetMaxPerIp;
+	private final int resetMaxPerToken;
 
 	public AuthRateLimitService(
 		RateLimiterService rateLimiter,
@@ -40,7 +44,11 @@ public class AuthRateLimitService {
 		@Value("${app.auth.resend-max-per-ip:10}") int resendMaxPerIp,
 		@Value("${app.auth.resend-max-per-email:3}") int resendMaxPerEmail,
 		@Value("${app.auth.twofa-login-max-per-ip:15}") int twoFaLoginMaxPerIp,
-		@Value("${app.auth.twofa-login-max-per-challenge:10}") int twoFaLoginMaxPerChallenge
+		@Value("${app.auth.twofa-login-max-per-challenge:10}") int twoFaLoginMaxPerChallenge,
+		@Value("${app.auth.forgot-max-per-ip:10}") int forgotMaxPerIp,
+		@Value("${app.auth.forgot-max-per-email:3}") int forgotMaxPerEmail,
+		@Value("${app.auth.reset-max-per-ip:10}") int resetMaxPerIp,
+		@Value("${app.auth.reset-max-per-token:5}") int resetMaxPerToken
 	) {
 		this.rateLimiter = rateLimiter;
 		this.window = Duration.ofMinutes(windowMinutes);
@@ -53,6 +61,10 @@ public class AuthRateLimitService {
 		this.resendMaxPerEmail = resendMaxPerEmail;
 		this.twoFaLoginMaxPerIp = twoFaLoginMaxPerIp;
 		this.twoFaLoginMaxPerChallenge = twoFaLoginMaxPerChallenge;
+		this.forgotMaxPerIp = forgotMaxPerIp;
+		this.forgotMaxPerEmail = forgotMaxPerEmail;
+		this.resetMaxPerIp = resetMaxPerIp;
+		this.resetMaxPerToken = resetMaxPerToken;
 	}
 
 	public void checkLogin(String ipAddress, String rawEmail) {
@@ -73,6 +85,16 @@ public class AuthRateLimitService {
 	 */
 	public void resetLoginIpAndEmail(String ipAddress, String rawEmail) {
 		rateLimiter.reset("auth:login:ip_email:" + hashIp(ipAddress) + ":" + hashEmail(rawEmail));
+	}
+
+	/**
+	 * Clears the per-email login counter (and the requester's IP+email counter) after a successful
+	 * password reset, without clearing the IP-wide limit.
+	 */
+	public void resetLoginForPasswordReset(String ipAddress, String rawEmail) {
+		String emailHash = hashEmail(rawEmail);
+		rateLimiter.reset("auth:login:email:" + emailHash);
+		rateLimiter.reset("auth:login:ip_email:" + hashIp(ipAddress) + ":" + emailHash);
 	}
 
 	public void checkRegister(String ipAddress, String rawEmail) {
@@ -103,6 +125,20 @@ public class AuthRateLimitService {
 
 	public void resetTwoFactorChallenge(String rawChallengeToken) {
 		rateLimiter.reset("auth:2fa:challenge:" + hashToken(rawChallengeToken));
+	}
+
+	public void checkForgotPassword(String ipAddress, String rawEmail) {
+		String ipHash = hashIp(ipAddress);
+		String emailHash = hashEmail(rawEmail);
+		rateLimiter.checkAndConsume("auth:forgot:ip:" + ipHash, forgotMaxPerIp, window, GENERIC_LIMIT_MESSAGE);
+		rateLimiter.checkAndConsume("auth:forgot:email:" + emailHash, forgotMaxPerEmail, window, GENERIC_LIMIT_MESSAGE);
+	}
+
+	public void checkResetPassword(String ipAddress, String rawToken) {
+		String ipHash = hashIp(ipAddress);
+		String tokenHash = hashToken(rawToken);
+		rateLimiter.checkAndConsume("auth:reset:ip:" + ipHash, resetMaxPerIp, window, GENERIC_LIMIT_MESSAGE);
+		rateLimiter.checkAndConsume("auth:reset:token:" + tokenHash, resetMaxPerToken, window, GENERIC_LIMIT_MESSAGE);
 	}
 
 	public static String hashIp(String ipAddress) {

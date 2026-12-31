@@ -5,6 +5,7 @@ import {
   type FieldErrors,
   isValidEmail,
   loginUser,
+  requestPasswordReset,
   resendVerificationEmail,
 } from '../api/auth.ts';
 import { AuthShell } from './AuthShell.tsx';
@@ -30,6 +31,7 @@ export function LoginPage({
 }: LoginPageProps) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
+  const [isForgotMode, setIsForgotMode] = useState(false);
   const [challengeToken, setChallengeToken] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -160,10 +162,48 @@ export function LoginPage({
 
   function handleBackToPassword() {
     setChallengeToken(null);
+    setIsForgotMode(false);
     setTwoFactorCode('');
     setFieldErrors({});
     setFormError(null);
     setStatusNotice(null);
+  }
+
+  function handleOpenForgotPassword() {
+    setIsForgotMode(true);
+    setChallengeToken(null);
+    setPassword('');
+    setFieldErrors({});
+    setFormError(null);
+    setStatusNotice(null);
+  }
+
+  async function handleForgotSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    setStatusNotice(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !isValidEmail(trimmedEmail)) {
+      setFieldErrors({ email: 'Please enter a valid email address.' });
+      return;
+    }
+
+    setFieldErrors({});
+    setIsSubmitting(true);
+
+    try {
+      const response = await requestPasswordReset(trimmedEmail);
+      setStatusNotice(response.message);
+    } catch (err) {
+      setFormError(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not request a password reset. Please try again.',
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   async function handleResend() {
@@ -241,7 +281,9 @@ export function LoginPage({
       heading={
         challengeToken
           ? 'Two-factor verification'
-          : 'Welcome back to TrioEngineer'
+          : isForgotMode
+            ? 'Reset your password'
+            : 'Welcome back to TrioEngineer'
       }
       headingId="login-heading"
       subtitle="Build code together, securely."
@@ -316,6 +358,57 @@ export function LoginPage({
             ← Back to password
           </button>
         </form>
+      ) : isForgotMode ? (
+        <form
+          className="auth-form trio-form"
+          onSubmit={handleForgotSubmit}
+          noValidate
+        >
+          <div className="field">
+            <label htmlFor="forgot-email">Email</label>
+            <input
+              id="forgot-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFieldError('email');
+              }}
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? 'forgot-email-error' : 'forgot-email-hint'}
+              disabled={isSubmitting}
+            />
+            {fieldErrors.email ? (
+              <p className="field-error" id="forgot-email-error">
+                {fieldErrors.email}
+              </p>
+            ) : (
+              <p className="field-hint" id="forgot-email-hint">
+                We&apos;ll email a single-use reset link valid for 30 minutes.
+              </p>
+            )}
+          </div>
+
+          <button
+            className="btn trio-submit-btn"
+            type="submit"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? 'Sending link…' : 'Send reset link'}
+          </button>
+
+          <button
+            className="trio-link-btn twofa-back-btn"
+            type="button"
+            onClick={handleBackToPassword}
+            disabled={isSubmitting}
+          >
+            ← Back to login
+          </button>
+        </form>
       ) : (
         <form
           className="auth-form trio-form"
@@ -350,13 +443,12 @@ export function LoginPage({
             <div className="label-row">
               <label htmlFor="login-password">Password</label>
               <button
-                className="forgot-btn"
+                className="trio-link-btn forgot-link-btn"
                 type="button"
-                disabled
-                aria-disabled="true"
+                onClick={handleOpenForgotPassword}
+                disabled={isSubmitting}
               >
-                <span>Forgot password?</span>
-                <span className="coming-soon-badge">Coming soon</span>
+                Forgot password?
               </button>
             </div>
             <input

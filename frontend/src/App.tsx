@@ -11,13 +11,15 @@ import { DashboardPage } from './components/DashboardPage.tsx';
 import { LoginPage } from './components/LoginPage.tsx';
 import { ProjectDetailsPage } from './components/ProjectDetailsPage.tsx';
 import { RegisterPage } from './components/RegisterPage.tsx';
+import { ResetPasswordPage } from './components/ResetPasswordPage.tsx';
 
-type View = 'login' | 'register' | 'dashboard';
+type View = 'login' | 'register' | 'reset-password' | 'dashboard';
 
 function App() {
-  // Access token and inviteToken are kept in React memory only (never localStorage or URL).
+  // Access token, inviteToken, and resetToken are kept in React memory only (never localStorage or URL).
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(null);
+  const [pendingResetToken, setPendingResetToken] = useState<string | null>(null);
   const [registerNotice, setRegisterNotice] = useState<string | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [view, setView] = useState<View>('login');
@@ -70,13 +72,23 @@ function App() {
     const params = new URLSearchParams(window.location.search);
     const verifyToken = params.get('verifyToken');
     const inviteToken = params.get('inviteToken');
+    const resetToken = params.get('resetToken');
 
-    if (verifyToken || inviteToken) {
+    if (verifyToken || inviteToken || resetToken) {
       window.history.replaceState({}, '', window.location.pathname);
     }
 
     if (inviteToken) {
       setPendingInviteToken(inviteToken);
+    }
+
+    if (resetToken) {
+      setPendingResetToken(resetToken);
+      setView('reset-password');
+      setIsCheckingSession(false);
+      return () => {
+        active = false;
+      };
     }
 
     if (verifyToken) {
@@ -270,6 +282,29 @@ function App() {
           </section>
         </main>
       </div>
+    );
+  }
+
+  if (view === 'reset-password' && pendingResetToken) {
+    return (
+      <ResetPasswordPage
+        resetToken={pendingResetToken}
+        onResetSuccess={(message) => {
+          setPendingResetToken(null);
+          setLoginError(null);
+          setAllowResendOnLogin(false);
+          setLoginNotice(message);
+          setView('login');
+        }}
+        onBackToLogin={() => {
+          setPendingResetToken(null);
+          handleSwitchToLogin();
+        }}
+        onSwitchToRegister={() => {
+          setPendingResetToken(null);
+          handleSwitchToRegister();
+        }}
+      />
     );
   }
 

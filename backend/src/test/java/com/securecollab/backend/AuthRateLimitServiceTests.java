@@ -62,7 +62,11 @@ class AuthRateLimitServiceTests {
 			10, // resendMaxPerIp
 			3,  // resendMaxPerEmail
 			15, // twoFaLoginMaxPerIp
-			10  // twoFaLoginMaxPerChallenge
+			10, // twoFaLoginMaxPerChallenge
+			10, // forgotMaxPerIp
+			3,  // forgotMaxPerEmail
+			10, // resetMaxPerIp
+			5   // resetMaxPerToken
 		);
 	}
 
@@ -102,6 +106,21 @@ class AuthRateLimitServiceTests {
 		assertEquals(expectedIpEmailKey, resetCaptor.getValue());
 		verify(rateLimiter, never()).reset(eq("auth:login:ip:" + AuthRateLimitService.hashIp(ip)));
 		verify(rateLimiter, never()).reset(eq("auth:login:email:" + AuthRateLimitService.hashEmail(email)));
+	}
+
+	@Test
+	void passwordResetClearsEmailLimitAndIpEmailButNeverIpWideLimit() {
+		String ip = "203.0.113.20";
+		String email = "alice@example.com";
+		String expectedEmailKey = "auth:login:email:" + AuthRateLimitService.hashEmail(email);
+		String expectedIpEmailKey =
+			"auth:login:ip_email:" + AuthRateLimitService.hashIp(ip) + ":" + AuthRateLimitService.hashEmail(email);
+
+		authRateLimitService.resetLoginForPasswordReset(ip, email);
+
+		verify(rateLimiter).reset(expectedEmailKey);
+		verify(rateLimiter).reset(expectedIpEmailKey);
+		verify(rateLimiter, never()).reset(eq("auth:login:ip:" + AuthRateLimitService.hashIp(ip)));
 	}
 
 	@Test

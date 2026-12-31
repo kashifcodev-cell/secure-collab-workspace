@@ -26,17 +26,20 @@ public class AuthController {
 
 	private final AuthService authService;
 	private final TwoFactorService twoFactorService;
+	private final PasswordResetService passwordResetService;
 	private final RefreshTokenCookieHelper cookieHelper;
 	private final AuthRateLimitService rateLimitService;
 
 	public AuthController(
 		AuthService authService,
 		TwoFactorService twoFactorService,
+		PasswordResetService passwordResetService,
 		RefreshTokenCookieHelper cookieHelper,
 		AuthRateLimitService rateLimitService
 	) {
 		this.authService = authService;
 		this.twoFactorService = twoFactorService;
+		this.passwordResetService = passwordResetService;
 		this.cookieHelper = cookieHelper;
 		this.rateLimitService = rateLimitService;
 	}
@@ -74,6 +77,34 @@ public class AuthController {
 		return ResponseEntity.ok(Map.of(
 			"message",
 			"If an unverified account exists for that email, a verification link has been sent."
+		));
+	}
+
+	@PostMapping("/forgot-password")
+	public ResponseEntity<Map<String, String>> forgotPassword(
+		@Valid @RequestBody ForgotPasswordRequest request,
+		HttpServletRequest httpRequest
+	) {
+		rateLimitService.checkForgotPassword(httpRequest.getRemoteAddr(), request.email());
+		passwordResetService.requestPasswordReset(request.email());
+		return ResponseEntity.ok(Map.of(
+			"message",
+			"If an account exists for that email, a password reset link has been sent."
+		));
+	}
+
+	@PostMapping("/reset-password")
+	public ResponseEntity<Map<String, String>> resetPassword(
+		@Valid @RequestBody ResetPasswordRequest request,
+		HttpServletRequest httpRequest
+	) {
+		String clientIp = httpRequest.getRemoteAddr();
+		rateLimitService.checkResetPassword(clientIp, request.token());
+		String resetEmail = passwordResetService.resetPassword(request.token(), request.password());
+		rateLimitService.resetLoginForPasswordReset(clientIp, resetEmail);
+		return ResponseEntity.ok(Map.of(
+			"message",
+			"Your password has been reset. Please log in with your new password."
 		));
 	}
 

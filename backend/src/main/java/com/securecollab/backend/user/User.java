@@ -91,6 +91,10 @@ public class User {
 		return passwordHash;
 	}
 
+	public void updatePasswordHash(String newPasswordHash) {
+		this.passwordHash = newPasswordHash;
+	}
+
 	public boolean isEmailVerified() {
 		return emailVerified;
 	}

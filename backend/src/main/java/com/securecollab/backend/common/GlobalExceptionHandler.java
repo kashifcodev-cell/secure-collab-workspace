@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
 import com.securecollab.backend.auth.EmailNotVerifiedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
+import com.securecollab.backend.auth.InvalidPasswordResetTokenException;
 import com.securecollab.backend.auth.InvalidTwoFactorCodeException;
 import com.securecollab.backend.auth.InvalidVerificationTokenException;
 import com.securecollab.backend.auth.TooManyTwoFactorAttemptsException;
@@ -49,8 +50,8 @@ public class GlobalExceptionHandler {
 			));
 	}
 
-	@ExceptionHandler(InvalidVerificationTokenException.class)
-	public ResponseEntity<Map<String, String>> handleInvalidVerificationToken(InvalidVerificationTokenException ex) {
+	@ExceptionHandler({ InvalidVerificationTokenException.class, InvalidPasswordResetTokenException.class })
+	public ResponseEntity<Map<String, String>> handleInvalidVerificationToken(RuntimeException ex) {
 		return ResponseEntity.badRequest()
 			.body(Map.of("error", ex.getMessage()));
 	}

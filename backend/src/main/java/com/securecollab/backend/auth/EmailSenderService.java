@@ -62,4 +62,40 @@ public class EmailSenderService {
 			""".formatted(inviterName, projectName, roleName, inviteLink, recipientEmail));
 		mailSender.send(message);
 	}
+
+	public void sendPasswordResetEmail(String recipientEmail, String recipientName, String resetLink) {
+		SimpleMailMessage message = new SimpleMailMessage();
+		message.setFrom(fromAddress);
+		message.setTo(recipientEmail);
+		message.setSubject("Reset your TrioEngineer password");
+		message.setText("""
+			Hi %s,
+
+			We received a request to reset your TrioEngineer password. Open the link below to choose a new password:
+
+			%s
+
+			This link expires in 30 minutes and can only be used once.
+
+			If you did not request a password reset, you can safely ignore this email.
+			""".formatted(recipientName, resetLink));
+		mailSender.send(message);
+	}
+
+	public void sendPasswordChangedEmail(String recipientEmail, String recipientName) {
+		SimpleMailMessage message = new SimpleMailMessage();
+		message.setFrom(fromAddress);
+		message.setTo(recipientEmail);
+		message.setSubject("Your TrioEngineer password was changed");
+		message.setText("""
+			Hi %s,
+
+			Your TrioEngineer account password was just changed.
+
+			For your security, all active sessions and pending two-factor login challenges have been signed out and canceled. Your two-factor authentication settings were not changed.
+
+			If you did not make this change, please contact support immediately.
+			""".formatted(recipientName));
+		mailSender.send(message);
+	}
 }

@@ -1036,6 +1036,11 @@ body {
   cursor: not-allowed;
 }
 
+.forgot-link-btn {
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
 .trio-submit-btn {
   margin-top: 0.35rem;
   width: 100%;
