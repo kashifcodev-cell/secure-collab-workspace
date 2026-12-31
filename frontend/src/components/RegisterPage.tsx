@@ -1,11 +1,12 @@
 import { FormEvent, useState } from 'react';
 import {
   ApiError,
-  FieldErrors,
+  type FieldErrors,
   getUtf8ByteLength,
   isValidEmail,
   registerUser,
 } from '../api/auth.ts';
+import { AuthShell } from './AuthShell.tsx';
 
 interface RegisterPageProps {
   onRegistered: (email: string) => void;
@@ -100,21 +101,36 @@ export function RegisterPage({
     }
   }
 
+  const banner = formError ? (
+    <div className="alert alert-error trio-alert" role="alert">
+      {formError}
+    </div>
+  ) : null;
+
   return (
-    <section className="card auth-card" aria-labelledby="register-heading">
-      <div className="auth-header">
-        <p className="eyebrow">Secure Collab Workspace</p>
-        <h1 id="register-heading">Create an account</h1>
-        <p className="subtitle">Register to access your coding workspace.</p>
-      </div>
-
-      {formError && (
-        <div className="alert alert-error" role="alert">
-          {formError}
-        </div>
-      )}
-
-      <form className="auth-form" onSubmit={handleSubmit} noValidate>
+    <AuthShell
+      activeView="register"
+      heading="Join TrioEngineer"
+      headingId="register-heading"
+      subtitle="Build code together, securely."
+      banner={banner}
+      onSelectLogin={onSwitchToLogin}
+      onSelectRegister={() => {}}
+      footer={
+        <p className="trio-switch">
+          Already have an account?{' '}
+          <button
+            className="trio-link-btn"
+            type="button"
+            onClick={onSwitchToLogin}
+            disabled={isSubmitting}
+          >
+            Log in
+          </button>
+        </p>
+      }
+    >
+      <form className="auth-form trio-form" onSubmit={handleSubmit} noValidate>
         <div className="field">
           <label htmlFor="register-name">Name</label>
           <input
@@ -193,22 +209,10 @@ export function RegisterPage({
           )}
         </div>
 
-        <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Creating account…' : 'Register'}
+        <button className="btn trio-submit-btn" type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Creating account…' : 'Create account'}
         </button>
       </form>
-
-      <p className="switch-auth">
-        Already have an account?{' '}
-        <button
-          className="link-button"
-          type="button"
-          onClick={onSwitchToLogin}
-          disabled={isSubmitting}
-        >
-          Log in
-        </button>
-      </p>
-    </section>
+    </AuthShell>
   );
 }

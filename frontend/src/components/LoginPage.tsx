@@ -1,10 +1,11 @@
 import { FormEvent, useState } from 'react';
 import {
   ApiError,
-  FieldErrors,
+  type FieldErrors,
   isValidEmail,
   loginUser,
 } from '../api/auth.ts';
+import { AuthShell } from './AuthShell.tsx';
 
 interface LoginPageProps {
   initialEmail?: string;
@@ -84,27 +85,40 @@ export function LoginPage({
     }
   }
 
+  const banner = formError ? (
+    <div className="alert alert-error trio-alert" role="alert">
+      {formError}
+    </div>
+  ) : notice ? (
+    <div className="alert alert-success trio-alert" role="status">
+      {notice}
+    </div>
+  ) : null;
+
   return (
-    <section className="card auth-card" aria-labelledby="login-heading">
-      <div className="auth-header">
-        <p className="eyebrow">Secure Collab Workspace</p>
-        <h1 id="login-heading">Log in</h1>
-        <p className="subtitle">Sign in to continue to your dashboard.</p>
-      </div>
-
-      {notice && !formError && (
-        <div className="alert alert-success" role="status">
-          {notice}
-        </div>
-      )}
-
-      {formError && (
-        <div className="alert alert-error" role="alert">
-          {formError}
-        </div>
-      )}
-
-      <form className="auth-form" onSubmit={handleSubmit} noValidate>
+    <AuthShell
+      activeView="login"
+      heading="Welcome back to TrioEngineer"
+      headingId="login-heading"
+      subtitle="Build code together, securely."
+      banner={banner}
+      onSelectLogin={() => {}}
+      onSelectRegister={onSwitchToRegister}
+      footer={
+        <p className="trio-switch">
+          Don&apos;t have an account?{' '}
+          <button
+            className="trio-link-btn"
+            type="button"
+            onClick={onSwitchToRegister}
+            disabled={isSubmitting}
+          >
+            Get started
+          </button>
+        </p>
+      }
+    >
+      <form className="auth-form trio-form" onSubmit={handleSubmit} noValidate>
         <div className="field">
           <label htmlFor="login-email">Email</label>
           <input
@@ -130,7 +144,18 @@ export function LoginPage({
         </div>
 
         <div className="field">
-          <label htmlFor="login-password">Password</label>
+          <div className="label-row">
+            <label htmlFor="login-password">Password</label>
+            <button
+              className="forgot-btn"
+              type="button"
+              disabled
+              aria-disabled="true"
+            >
+              <span>Forgot password?</span>
+              <span className="coming-soon-badge">Coming soon</span>
+            </button>
+          </div>
           <input
             id="login-password"
             name="password"
@@ -155,22 +180,10 @@ export function LoginPage({
           )}
         </div>
 
-        <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
+        <button className="btn trio-submit-btn" type="submit" disabled={isSubmitting}>
           {isSubmitting ? 'Signing in…' : 'Log in'}
         </button>
       </form>
-
-      <p className="switch-auth">
-        Don&apos;t have an account?{' '}
-        <button
-          className="link-button"
-          type="button"
-          onClick={onSwitchToRegister}
-          disabled={isSubmitting}
-        >
-          Register
-        </button>
-      </p>
-    </section>
+    </AuthShell>
   );
 }

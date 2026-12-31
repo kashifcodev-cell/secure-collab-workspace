@@ -153,7 +153,7 @@ export function DashboardPage({
     >
       <header className="dashboard-header">
         <div>
-          <p className="eyebrow">Secure Collab Workspace</p>
+          <p className="eyebrow">TrioEngineer</p>
           <h1 id="dashboard-heading">
             {isLoadingUser
               ? 'Loading dashboard…'

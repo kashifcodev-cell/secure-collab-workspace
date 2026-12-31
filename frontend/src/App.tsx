@@ -104,26 +104,30 @@ function App() {
     setProfileRequestKey((prev) => prev + 1);
   }
 
+  if (view === 'register') {
+    return (
+      <RegisterPage
+        onRegistered={handleRegistered}
+        onSwitchToLogin={handleSwitchToLogin}
+      />
+    );
+  }
+
+  if (view === 'login') {
+    return (
+      <LoginPage
+        key={`${prefilledEmail}-${loginNotice ?? ''}`}
+        initialEmail={prefilledEmail}
+        notice={loginNotice}
+        onLoginSuccess={handleLoginSuccess}
+        onSwitchToRegister={handleSwitchToRegister}
+      />
+    );
+  }
+
   return (
     <main className="page">
-      {view === 'register' && (
-        <RegisterPage
-          onRegistered={handleRegistered}
-          onSwitchToLogin={handleSwitchToLogin}
-        />
-      )}
-
-      {view === 'login' && (
-        <LoginPage
-          key={`${prefilledEmail}-${loginNotice ?? ''}`}
-          initialEmail={prefilledEmail}
-          notice={loginNotice}
-          onLoginSuccess={handleLoginSuccess}
-          onSwitchToRegister={handleSwitchToRegister}
-        />
-      )}
-
-      {view === 'dashboard' && accessToken && selectedProjectId && (
+      {accessToken && selectedProjectId && (
         <ProjectDetailsPage
           accessToken={accessToken}
           projectId={selectedProjectId}
@@ -133,7 +137,7 @@ function App() {
         />
       )}
 
-      {view === 'dashboard' && accessToken && !selectedProjectId && (
+      {accessToken && !selectedProjectId && (
         <DashboardPage
           accessToken={accessToken}
           user={user}

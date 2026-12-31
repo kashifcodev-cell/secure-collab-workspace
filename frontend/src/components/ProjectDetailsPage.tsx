@@ -92,13 +92,13 @@ export function ProjectDetailsPage({
 
       {isLoading ? (
         <div className="details-state" role="status">
-          <p className="eyebrow">Project</p>
+          <p className="eyebrow">TrioEngineer · Project</p>
           <h1 id="project-details-heading">Loading project…</h1>
           <p className="subtitle">Fetching details from the server.</p>
         </div>
       ) : error ? (
         <div className="details-state">
-          <p className="eyebrow">Project</p>
+          <p className="eyebrow">TrioEngineer · Project</p>
           <h1 id="project-details-heading">Unable to open project</h1>
           <div className="alert alert-error" role="alert">
             {error}
