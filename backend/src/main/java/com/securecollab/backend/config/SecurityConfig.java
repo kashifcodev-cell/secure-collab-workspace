@@ -24,6 +24,9 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.securecollab.backend.auth.JwtService;
@@ -35,10 +38,35 @@ public class SecurityConfig {
 	private static final int MIN_SECRET_BYTES = 32;
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+	SecurityFilterChain securityFilterChain(
+		HttpSecurity http,
+		@Value("${app.refresh.cookie-secure:false}") boolean refreshCookieSecure
+	) throws Exception {
+		CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+		csrfRepository.setCookieCustomizer(cookie -> cookie
+			.sameSite("Strict")
+			.secure(refreshCookieSecure)
+			.path("/"));
+
+		CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
+
+		RequestMatcher cookieEndpointCsrfMatcher = request -> {
+			if (!HttpMethod.POST.matches(request.getMethod())) {
+				return false;
+			}
+			String contextPath = request.getContextPath();
+			String uri = request.getRequestURI();
+			String path = (contextPath != null && !contextPath.isEmpty() && uri.startsWith(contextPath))
+				? uri.substring(contextPath.length())
+				: uri;
+			return "/api/auth/refresh".equals(path) || "/api/auth/logout".equals(path);
+		};
+
 		return http
-			// Stateless JSON API: revisit CSRF when cookie-based auth/refresh tokens are added
-			.csrf(csrf -> csrf.disable())
+			.csrf(csrf -> csrf
+				.csrfTokenRepository(csrfRepository)
+				.csrfTokenRequestHandler(csrfHandler)
+				.requireCsrfProtectionMatcher(cookieEndpointCsrfMatcher))
 			.sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
 			.formLogin(form -> form.disable())
 			.httpBasic(basic -> basic.disable())
@@ -48,8 +76,11 @@ public class SecurityConfig {
 			.exceptionHandling(ex -> ex.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
 			.authorizeHttpRequests(auth -> auth
 				.requestMatchers(HttpMethod.GET, "/health").permitAll()
+				.requestMatchers(HttpMethod.GET, "/api/auth/csrf").permitAll()
 				.requestMatchers(HttpMethod.POST, "/api/auth/register").permitAll()
 				.requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/auth/refresh").permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/auth/logout").permitAll()
 				.anyRequest().authenticated()
 			)
 			.build();

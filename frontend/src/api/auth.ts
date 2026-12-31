@@ -31,6 +31,9 @@ export class ApiError extends Error {
   }
 }
 
+const CSRF_COOKIE_NAME = 'XSRF-TOKEN';
+const CSRF_HEADER_NAME = 'X-XSRF-TOKEN';
+
 const utf8Encoder = new TextEncoder();
 
 export function getUtf8ByteLength(value: string): number {
@@ -39,6 +42,39 @@ export function getUtf8ByteLength(value: string): number {
 
 export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+}
+
+function readCookie(name: string): string | null {
+  const prefix = `${name}=`;
+  const parts = document.cookie.split(';');
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(prefix)) {
+      return decodeURIComponent(trimmed.slice(prefix.length));
+    }
+  }
+  return null;
+}
+
+async function fetchCsrfCookie(): Promise<string | null> {
+  const response = await fetch('/api/auth/csrf', {
+    method: 'GET',
+    credentials: 'same-origin',
+  });
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return readCookie(CSRF_COOKIE_NAME);
+}
+
+export async function ensureCsrfToken(forceRefresh = false): Promise<string | null> {
+  if (!forceRefresh) {
+    const existing = readCookie(CSRF_COOKIE_NAME);
+    if (existing) {
+      return existing;
+    }
+  }
+  return fetchCsrfCookie();
 }
 
 async function parseErrorResponse(response: Response): Promise<ApiError> {
@@ -70,6 +106,13 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
     return new ApiError(401, body?.error || 'Invalid email or password.');
   }
 
+  if (response.status === 403) {
+    return new ApiError(
+      403,
+      body?.error || 'Request blocked for security reasons. Please try again.',
+    );
+  }
+
   if (response.status === 400) {
     const fallbackMessage =
       Object.keys(fieldErrors).length > 0
@@ -94,7 +137,10 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
 export async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(url, options);
+    response = await fetch(url, {
+      credentials: 'same-origin',
+      ...options,
+    });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw err;
@@ -110,6 +156,78 @@ export async function requestJson<T>(url: string, options: RequestInit): Promise
   }
 
   return (await response.json()) as T;
+}
+
+async function fetchWithCsrf(url: string, method: 'POST'): Promise<Response> {
+  const send = async (csrfToken: string | null) => {
+    const headers: Record<string, string> = {};
+    if (csrfToken) {
+      headers[CSRF_HEADER_NAME] = csrfToken;
+    }
+    return fetch(url, {
+      method,
+      credentials: 'same-origin',
+      headers,
+    });
+  };
+
+  let csrfToken = await ensureCsrfToken();
+  let response = await send(csrfToken);
+
+  if (response.status === 403) {
+    csrfToken = await ensureCsrfToken(true);
+    response = await send(csrfToken);
+  }
+
+  return response;
+}
+
+let refreshInFlight: Promise<LoginResponse> | null = null;
+
+/**
+ * Uses a single-flight promise so concurrent callers (and React StrictMode double-mounts)
+ * share one refresh request instead of sending the same token twice.
+ */
+export function refreshSession(): Promise<LoginResponse> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      let response: Response;
+      try {
+        response = await fetchWithCsrf('/api/auth/refresh', 'POST');
+      } catch {
+        throw new ApiError(
+          0,
+          'Network error. Please make sure the backend server is running.',
+        );
+      }
+
+      if (!response.ok) {
+        throw await parseErrorResponse(response);
+      }
+
+      return (await response.json()) as LoginResponse;
+    })().finally(() => {
+      refreshInFlight = null;
+    });
+  }
+
+  return refreshInFlight;
+}
+
+export async function logoutSession(): Promise<void> {
+  let response: Response;
+  try {
+    response = await fetchWithCsrf('/api/auth/logout', 'POST');
+  } catch {
+    throw new ApiError(
+      0,
+      'Network error. Please make sure the backend server is running.',
+    );
+  }
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
 }
 
 export function registerUser(

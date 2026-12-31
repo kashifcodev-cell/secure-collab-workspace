@@ -20,12 +20,19 @@ public class AuthService {
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
+	private final RefreshTokenService refreshTokenService;
 	private final String dummyPasswordHash;
 
-	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder, JwtService jwtService) {
+	public AuthService(
+		UserRepository userRepository,
+		PasswordEncoder passwordEncoder,
+		JwtService jwtService,
+		RefreshTokenService refreshTokenService
+	) {
 		this.userRepository = userRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
+		this.refreshTokenService = refreshTokenService;
 		this.dummyPasswordHash = passwordEncoder.encode("timing-dummy-value-not-a-real-password");
 	}
 
@@ -50,8 +57,8 @@ public class AuthService {
 		}
 	}
 
-	@Transactional(readOnly = true)
-	public LoginResponse login(LoginRequest request) {
+	@Transactional
+	public AuthSessionResult login(LoginRequest request) {
 		String normalizedEmail = request.email().trim().toLowerCase(Locale.ROOT);
 		String rawPassword = request.password();
 		boolean withinByteLimit = rawPassword.getBytes(StandardCharsets.UTF_8).length <= MAX_BCRYPT_UTF8_BYTES;
@@ -69,8 +76,30 @@ public class AuthService {
 			throw new InvalidCredentialsException();
 		}
 
-		String token = jwtService.generateAccessToken(user.getId());
-		return LoginResponse.bearer(token, jwtService.getExpirationSeconds(), UserResponse.from(user));
+		String accessToken = jwtService.generateAccessToken(user.getId());
+		String rawRefreshToken = refreshTokenService.createSessionToken(user);
+		LoginResponse response = LoginResponse.bearer(
+			accessToken,
+			jwtService.getExpirationSeconds(),
+			UserResponse.from(user)
+		);
+		return new AuthSessionResult(response, rawRefreshToken);
+	}
+
+	public AuthSessionResult refresh(String rawRefreshToken) {
+		RefreshTokenService.RotatedRefreshToken rotated = refreshTokenService.rotateToken(rawRefreshToken);
+		User user = rotated.user();
+		String accessToken = jwtService.generateAccessToken(user.getId());
+		LoginResponse response = LoginResponse.bearer(
+			accessToken,
+			jwtService.getExpirationSeconds(),
+			UserResponse.from(user)
+		);
+		return new AuthSessionResult(response, rotated.rawRefreshToken());
+	}
+
+	public void logout(String rawRefreshToken) {
+		refreshTokenService.revokeSessionByToken(rawRefreshToken);
 	}
 
 	@Transactional(readOnly = true)
@@ -78,5 +107,8 @@ public class AuthService {
 		User user = userRepository.findById(userId)
 			.orElseThrow(InvalidCredentialsException::new);
 		return UserResponse.from(user);
+	}
+
+	public record AuthSessionResult(LoginResponse loginResponse, String rawRefreshToken) {
 	}
 }

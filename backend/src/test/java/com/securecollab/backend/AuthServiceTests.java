@@ -35,8 +35,8 @@ import com.securecollab.backend.auth.EmailAlreadyUsedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
 import com.securecollab.backend.auth.JwtService;
 import com.securecollab.backend.auth.LoginRequest;
-import com.securecollab.backend.auth.LoginResponse;
 import com.securecollab.backend.auth.RegisterRequest;
+import com.securecollab.backend.auth.RefreshTokenService;
 import com.securecollab.backend.auth.UserResponse;
 import com.securecollab.backend.user.User;
 import com.securecollab.backend.user.UserRepository;
@@ -46,6 +46,7 @@ class AuthServiceTests {
 	private static final String TEST_SECRET = "test-only-dummy-secret-key-at-least-32-bytes-long";
 
 	private UserRepository userRepository;
+	private RefreshTokenService refreshTokenService;
 	private PasswordEncoder passwordEncoder;
 	private JwtDecoder jwtDecoder;
 	private AuthService authService;
@@ -53,12 +54,13 @@ class AuthServiceTests {
 	@BeforeEach
 	void setUp() {
 		userRepository = mock(UserRepository.class);
+		refreshTokenService = mock(RefreshTokenService.class);
 		passwordEncoder = new BCryptPasswordEncoder();
 		SecretKeySpec key = new SecretKeySpec(TEST_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 		JwtEncoder jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
 		jwtDecoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
 		JwtService jwtService = new JwtService(jwtEncoder, 15);
-		authService = new AuthService(userRepository, passwordEncoder, jwtService);
+		authService = new AuthService(userRepository, passwordEncoder, jwtService, refreshTokenService);
 	}
 
 	@Test
@@ -94,19 +96,21 @@ class AuthServiceTests {
 	}
 
 	@Test
-	void loginReturnsShortLivedBearerJwtAndUser() throws Exception {
+	void loginReturnsShortLivedBearerJwtUserAndRefreshToken() throws Exception {
 		UUID userId = UUID.randomUUID();
 		User user = createUserWithId(userId, "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"));
 		when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
+		when(refreshTokenService.createSessionToken(user)).thenReturn("raw-refresh-token");
 
-		LoginResponse response = authService.login(new LoginRequest("  Alice@Example.com ", "Str0ngPass!"));
+		AuthService.AuthSessionResult result = authService.login(new LoginRequest("  Alice@Example.com ", "Str0ngPass!"));
 
-		assertEquals("Bearer", response.tokenType());
-		assertEquals(900L, response.expiresIn());
-		assertEquals(userId, response.user().id());
-		assertEquals("alice@example.com", response.user().email());
+		assertEquals("Bearer", result.loginResponse().tokenType());
+		assertEquals(900L, result.loginResponse().expiresIn());
+		assertEquals(userId, result.loginResponse().user().id());
+		assertEquals("alice@example.com", result.loginResponse().user().email());
+		assertEquals("raw-refresh-token", result.rawRefreshToken());
 
-		Jwt decoded = jwtDecoder.decode(response.accessToken());
+		Jwt decoded = jwtDecoder.decode(result.loginResponse().accessToken());
 		assertEquals(userId.toString(), decoded.getSubject());
 		assertEquals(JwtService.ISSUER, decoded.getClaimAsString("iss"));
 	}
@@ -128,6 +132,27 @@ class AuthServiceTests {
 
 		assertEquals("Invalid email or password", wrongEmail.getMessage());
 		assertEquals(wrongEmail.getMessage(), wrongPassword.getMessage());
+	}
+
+	@Test
+	void refreshRotatesTokenAndReturnsNewAccessToken() throws Exception {
+		UUID userId = UUID.randomUUID();
+		User user = createUserWithId(userId, "Alice", "alice@example.com", "hash");
+		when(refreshTokenService.rotateToken("old-refresh-token"))
+			.thenReturn(new RefreshTokenService.RotatedRefreshToken(user, "new-refresh-token"));
+
+		AuthService.AuthSessionResult result = authService.refresh("old-refresh-token");
+
+		assertEquals("new-refresh-token", result.rawRefreshToken());
+		assertEquals(userId, result.loginResponse().user().id());
+		Jwt decoded = jwtDecoder.decode(result.loginResponse().accessToken());
+		assertEquals(userId.toString(), decoded.getSubject());
+	}
+
+	@Test
+	void logoutDelegatesToRefreshTokenService() {
+		authService.logout("active-refresh-token");
+		verify(refreshTokenService).revokeSessionByToken("active-refresh-token");
 	}
 
 	@Test
