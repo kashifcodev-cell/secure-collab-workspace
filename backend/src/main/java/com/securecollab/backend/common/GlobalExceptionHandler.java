@@ -115,6 +115,12 @@ public class GlobalExceptionHandler {
 			.body(Map.of("error", ex.getMessage()));
 	}
 
+	@ExceptionHandler(RateLimiterUnavailableException.class)
+	public ResponseEntity<Map<String, String>> handleRateLimiterUnavailable(RateLimiterUnavailableException ex) {
+		return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ResponseEntity<Map<String, Object>> handleValidationErrors(MethodArgumentNotValidException ex) {
 		Map<String, String> details = new LinkedHashMap<>();

@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.securecollab.backend.auth.InvalidCredentialsException;
 import com.securecollab.backend.auth.RefreshTokenService;
-import com.securecollab.backend.common.InMemoryRateLimiterService;
+import com.securecollab.backend.common.RateLimiterService;
 import com.securecollab.backend.user.User;
 import com.securecollab.backend.user.UserRepository;
 
@@ -31,7 +31,7 @@ public class ProjectInviteService {
 	private final ProjectMemberRepository memberRepository;
 	private final UserRepository userRepository;
 	private final AuditLogService auditLogService;
-	private final InMemoryRateLimiterService rateLimiter;
+	private final RateLimiterService rateLimiter;
 	private final ApplicationEventPublisher eventPublisher;
 	private final String frontendUrl;
 	private final Duration inviteExpiration;
@@ -46,7 +46,7 @@ public class ProjectInviteService {
 		ProjectMemberRepository memberRepository,
 		UserRepository userRepository,
 		AuditLogService auditLogService,
-		InMemoryRateLimiterService rateLimiter,
+		RateLimiterService rateLimiter,
 		ApplicationEventPublisher eventPublisher,
 		@Value("${app.verification.frontend-url:http://localhost:5173}") String frontendUrl,
 		@Value("${app.project.invite-expiration-days:7}") long inviteExpirationDays,
@@ -297,7 +297,7 @@ public class ProjectInviteService {
 			"This project has reached its invite limit for now. Please try again later."
 		);
 		rateLimiter.checkAndConsume(
-			"invite:recipient:" + recipientEmail,
+			"invite:recipient:" + RateLimiterService.hashIdentifier(recipientEmail),
 			maxPerRecipient,
 			rateLimitWindow,
 			"Too many invites have been sent to this email recently. Please try again later."

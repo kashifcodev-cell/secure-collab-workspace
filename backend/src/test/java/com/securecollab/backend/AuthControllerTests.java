@@ -36,6 +36,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import com.securecollab.backend.auth.AuthController;
+import com.securecollab.backend.auth.AuthRateLimitService;
 import com.securecollab.backend.auth.AuthService;
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
 import com.securecollab.backend.auth.EmailNotVerifiedException;
@@ -53,6 +54,8 @@ import com.securecollab.backend.auth.TwoFactorAlreadyEnabledException;
 import com.securecollab.backend.auth.TwoFactorService;
 import com.securecollab.backend.auth.UserResponse;
 import com.securecollab.backend.common.GlobalExceptionHandler;
+import com.securecollab.backend.common.RateLimitExceededException;
+import com.securecollab.backend.common.RateLimiterUnavailableException;
 import com.securecollab.backend.config.SecurityConfig;
 
 @WebMvcTest(AuthController.class)
@@ -70,6 +73,9 @@ class AuthControllerTests {
 
 	@MockitoBean
 	private TwoFactorService twoFactorService;
+
+	@MockitoBean
+	private AuthRateLimitService authRateLimitService;
 
 	@Test
 	void registerReturnsCreatedUserWithoutPasswordHash() throws Exception {
@@ -232,6 +238,8 @@ class AuthControllerTests {
 			.andExpect(jsonPath("$.user.email").value("alice@example.com"))
 			.andExpect(jsonPath("$.user.passwordHash").doesNotExist())
 			.andExpect(jsonPath("$.user.password").doesNotExist());
+
+		verify(authRateLimitService).resetLoginIpAndEmail(any(), any());
 	}
 
 	@Test
@@ -251,6 +259,36 @@ class AuthControllerTests {
 				.content(payload))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.error").value("Invalid email or password"));
+	}
+
+	@Test
+	void loginReturns429WhenRateLimitedAnd503WhenRedisUnavailable() throws Exception {
+		String payload = """
+			{
+			  "email": "alice@example.com",
+			  "password": "StrongPassword123!"
+			}
+			""";
+
+		doThrow(new RateLimitExceededException(AuthRateLimitService.GENERIC_LIMIT_MESSAGE))
+			.when(authRateLimitService)
+			.checkLogin(any(), any());
+
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(payload))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.error").value(AuthRateLimitService.GENERIC_LIMIT_MESSAGE));
+
+		doThrow(new RateLimiterUnavailableException())
+			.when(authRateLimitService)
+			.checkLogin(any(), any());
+
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(payload))
+			.andExpect(status().isServiceUnavailable())
+			.andExpect(jsonPath("$.error").value("Service temporarily unavailable. Please try again later."));
 	}
 
 	@Test

@@ -11,7 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.securecollab.backend.auth.InvalidCredentialsException;
-import com.securecollab.backend.common.InMemoryRateLimiterService;
+import com.securecollab.backend.common.RateLimiterService;
 import com.securecollab.backend.user.User;
 import com.securecollab.backend.user.UserRepository;
 
@@ -23,7 +23,7 @@ public class ProjectJoinRequestService {
 	private final ProjectJoinRequestRepository joinRequestRepository;
 	private final UserRepository userRepository;
 	private final AuditLogService auditLogService;
-	private final InMemoryRateLimiterService rateLimiter;
+	private final RateLimiterService rateLimiter;
 	private final Duration rateLimitWindow;
 	private final int maxAttemptsPerUser;
 
@@ -33,7 +33,7 @@ public class ProjectJoinRequestService {
 		ProjectJoinRequestRepository joinRequestRepository,
 		UserRepository userRepository,
 		AuditLogService auditLogService,
-		InMemoryRateLimiterService rateLimiter,
+		RateLimiterService rateLimiter,
 		@Value("${app.project.join-rate-limit-window-minutes:15}") long rateLimitWindowMinutes,
 		@Value("${app.project.join-max-attempts-per-user:5}") int maxAttemptsPerUser
 	) {

@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @RestController
@@ -26,15 +27,18 @@ public class AuthController {
 	private final AuthService authService;
 	private final TwoFactorService twoFactorService;
 	private final RefreshTokenCookieHelper cookieHelper;
+	private final AuthRateLimitService rateLimitService;
 
 	public AuthController(
 		AuthService authService,
 		TwoFactorService twoFactorService,
-		RefreshTokenCookieHelper cookieHelper
+		RefreshTokenCookieHelper cookieHelper,
+		AuthRateLimitService rateLimitService
 	) {
 		this.authService = authService;
 		this.twoFactorService = twoFactorService;
 		this.cookieHelper = cookieHelper;
+		this.rateLimitService = rateLimitService;
 	}
 
 	@GetMapping("/csrf")
@@ -46,7 +50,11 @@ public class AuthController {
 
 	@PostMapping("/register")
 	@ResponseStatus(HttpStatus.CREATED)
-	public UserResponse register(@Valid @RequestBody RegisterRequest request) {
+	public UserResponse register(
+		@Valid @RequestBody RegisterRequest request,
+		HttpServletRequest httpRequest
+	) {
+		rateLimitService.checkRegister(httpRequest.getRemoteAddr(), request.email());
 		return authService.register(request);
 	}
 
@@ -58,8 +66,10 @@ public class AuthController {
 
 	@PostMapping("/resend-verification")
 	public ResponseEntity<Map<String, String>> resendVerification(
-		@Valid @RequestBody ResendVerificationRequest request
+		@Valid @RequestBody ResendVerificationRequest request,
+		HttpServletRequest httpRequest
 	) {
+		rateLimitService.checkResendVerification(httpRequest.getRemoteAddr(), request.email());
 		authService.resendVerification(request.email());
 		return ResponseEntity.ok(Map.of(
 			"message",
@@ -68,8 +78,14 @@ public class AuthController {
 	}
 
 	@PostMapping("/login")
-	public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
+	public ResponseEntity<LoginResponse> login(
+		@Valid @RequestBody LoginRequest request,
+		HttpServletRequest httpRequest
+	) {
+		String clientIp = httpRequest.getRemoteAddr();
+		rateLimitService.checkLogin(clientIp, request.email());
 		AuthService.AuthSessionResult result = authService.login(request);
+		rateLimitService.resetLoginIpAndEmail(clientIp, request.email());
 		if (result.loginResponse().requiresTwoFactor()) {
 			return ResponseEntity.ok(result.loginResponse());
 		}
@@ -79,11 +95,16 @@ public class AuthController {
 	}
 
 	@PostMapping("/login/2fa")
-	public ResponseEntity<LoginResponse> completeTwoFactorLogin(@Valid @RequestBody TwoFactorLoginRequest request) {
+	public ResponseEntity<LoginResponse> completeTwoFactorLogin(
+		@Valid @RequestBody TwoFactorLoginRequest request,
+		HttpServletRequest httpRequest
+	) {
+		rateLimitService.checkTwoFactorLogin(httpRequest.getRemoteAddr(), request.challengeToken());
 		AuthService.AuthSessionResult result = authService.completeTwoFactorLogin(
 			request.challengeToken(),
 			request.code()
 		);
+		rateLimitService.resetTwoFactorChallenge(request.challengeToken());
 		return ResponseEntity.ok()
 			.header(HttpHeaders.SET_COOKIE, cookieHelper.createCookie(result.rawRefreshToken()).toString())
 			.body(result.loginResponse());

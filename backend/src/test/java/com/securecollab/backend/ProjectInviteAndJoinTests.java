@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -28,8 +30,8 @@ import org.springframework.mail.MailSendException;
 
 import com.securecollab.backend.auth.EmailSenderService;
 import com.securecollab.backend.auth.RefreshTokenService;
-import com.securecollab.backend.common.InMemoryRateLimiterService;
 import com.securecollab.backend.common.RateLimitExceededException;
+import com.securecollab.backend.common.RateLimiterService;
 import com.securecollab.backend.project.AuditAction;
 import com.securecollab.backend.project.AuditLogService;
 import com.securecollab.backend.project.CreateInviteRequest;
@@ -65,7 +67,7 @@ class ProjectInviteAndJoinTests {
 	private ProjectJoinRequestRepository joinRequestRepository;
 	private UserRepository userRepository;
 	private AuditLogService auditLogService;
-	private InMemoryRateLimiterService rateLimiter;
+	private RateLimiterService rateLimiter;
 	private ApplicationEventPublisher eventPublisher;
 	private ProjectInviteService inviteService;
 	private ProjectJoinRequestService joinRequestService;
@@ -78,7 +80,19 @@ class ProjectInviteAndJoinTests {
 		joinRequestRepository = mock(ProjectJoinRequestRepository.class);
 		userRepository = mock(UserRepository.class);
 		auditLogService = mock(AuditLogService.class);
-		rateLimiter = new InMemoryRateLimiterService();
+		rateLimiter = mock(RateLimiterService.class);
+		java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+		org.mockito.Mockito.doAnswer(invocation -> {
+			String key = invocation.getArgument(0);
+			int max = invocation.getArgument(1);
+			String msg = invocation.getArgument(3);
+			int next = counts.getOrDefault(key, 0) + 1;
+			counts.put(key, next);
+			if (next > max) {
+				throw new RateLimitExceededException(msg);
+			}
+			return null;
+		}).when(rateLimiter).checkAndConsume(anyString(), anyInt(), any(Duration.class), anyString());
 		eventPublisher = mock(ApplicationEventPublisher.class);
 
 		inviteService = new ProjectInviteService(
