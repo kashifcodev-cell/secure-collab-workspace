@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -32,11 +33,13 @@ import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.securecollab.backend.auth.AuthService;
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
+import com.securecollab.backend.auth.EmailNotVerifiedException;
+import com.securecollab.backend.auth.EmailVerificationService;
 import com.securecollab.backend.auth.InvalidCredentialsException;
 import com.securecollab.backend.auth.JwtService;
 import com.securecollab.backend.auth.LoginRequest;
-import com.securecollab.backend.auth.RegisterRequest;
 import com.securecollab.backend.auth.RefreshTokenService;
+import com.securecollab.backend.auth.RegisterRequest;
 import com.securecollab.backend.auth.UserResponse;
 import com.securecollab.backend.user.User;
 import com.securecollab.backend.user.UserRepository;
@@ -47,6 +50,7 @@ class AuthServiceTests {
 
 	private UserRepository userRepository;
 	private RefreshTokenService refreshTokenService;
+	private EmailVerificationService emailVerificationService;
 	private PasswordEncoder passwordEncoder;
 	private JwtDecoder jwtDecoder;
 	private AuthService authService;
@@ -55,16 +59,23 @@ class AuthServiceTests {
 	void setUp() {
 		userRepository = mock(UserRepository.class);
 		refreshTokenService = mock(RefreshTokenService.class);
+		emailVerificationService = mock(EmailVerificationService.class);
 		passwordEncoder = new BCryptPasswordEncoder();
 		SecretKeySpec key = new SecretKeySpec(TEST_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 		JwtEncoder jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
 		jwtDecoder = NimbusJwtDecoder.withSecretKey(key).macAlgorithm(MacAlgorithm.HS256).build();
 		JwtService jwtService = new JwtService(jwtEncoder, 15);
-		authService = new AuthService(userRepository, passwordEncoder, jwtService, refreshTokenService);
+		authService = new AuthService(
+			userRepository,
+			passwordEncoder,
+			jwtService,
+			refreshTokenService,
+			emailVerificationService
+		);
 	}
 
 	@Test
-	void registerNormalizesEmailAndStoresBcryptHash() {
+	void registerNormalizesEmailStoresBcryptHashAndQueuesVerificationEmail() {
 		when(userRepository.existsByEmail("alice@example.com")).thenReturn(false);
 		when(userRepository.saveAndFlush(any(User.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
@@ -80,6 +91,7 @@ class AuthServiceTests {
 		assertNotEquals("Str0ngPass!", saved.getPasswordHash());
 		assertTrue(saved.getPasswordHash().startsWith("$2"));
 		assertTrue(passwordEncoder.matches("Str0ngPass!", saved.getPasswordHash()));
+		verify(emailVerificationService).issueAndQueueVerificationEmail(saved);
 
 		assertEquals("Alice", response.name());
 		assertEquals("alice@example.com", response.email());
@@ -93,12 +105,13 @@ class AuthServiceTests {
 
 		assertThrows(EmailAlreadyUsedException.class, () -> authService.register(request));
 		verify(userRepository, never()).saveAndFlush(any(User.class));
+		verify(emailVerificationService, never()).issueAndQueueVerificationEmail(any(User.class));
 	}
 
 	@Test
-	void loginReturnsShortLivedBearerJwtUserAndRefreshToken() throws Exception {
+	void loginReturnsShortLivedBearerJwtUserAndRefreshTokenForVerifiedUser() throws Exception {
 		UUID userId = UUID.randomUUID();
-		User user = createUserWithId(userId, "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"));
+		User user = createUserWithId(userId, "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"), true);
 		when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
 		when(refreshTokenService.createSessionToken(user)).thenReturn("raw-refresh-token");
 
@@ -116,8 +129,31 @@ class AuthServiceTests {
 	}
 
 	@Test
+	void loginRejectsUnverifiedUserOnlyAfterCorrectPassword() throws Exception {
+		User unverified = createUserWithId(
+			UUID.randomUUID(),
+			"Alice",
+			"alice@example.com",
+			passwordEncoder.encode("Str0ngPass!"),
+			false
+		);
+		when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(unverified));
+
+		assertThrows(
+			InvalidCredentialsException.class,
+			() -> authService.login(new LoginRequest("alice@example.com", "WrongPassword123!"))
+		);
+
+		assertThrows(
+			EmailNotVerifiedException.class,
+			() -> authService.login(new LoginRequest("alice@example.com", "Str0ngPass!"))
+		);
+		verify(refreshTokenService, never()).createSessionToken(any(User.class));
+	}
+
+	@Test
 	void wrongEmailAndWrongPasswordThrowSameErrorMessage() throws Exception {
-		User user = createUserWithId(UUID.randomUUID(), "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"));
+		User user = createUserWithId(UUID.randomUUID(), "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"), true);
 		when(userRepository.findByEmail("missing@example.com")).thenReturn(Optional.empty());
 		when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
 
@@ -137,7 +173,7 @@ class AuthServiceTests {
 	@Test
 	void refreshRotatesTokenAndReturnsNewAccessToken() throws Exception {
 		UUID userId = UUID.randomUUID();
-		User user = createUserWithId(userId, "Alice", "alice@example.com", "hash");
+		User user = createUserWithId(userId, "Alice", "alice@example.com", "hash", true);
 		when(refreshTokenService.rotateToken("old-refresh-token"))
 			.thenReturn(new RefreshTokenService.RotatedRefreshToken(user, "new-refresh-token"));
 
@@ -158,7 +194,7 @@ class AuthServiceTests {
 	@Test
 	void getCurrentUserReturnsUserWithoutPasswordHash() throws Exception {
 		UUID userId = UUID.randomUUID();
-		User user = createUserWithId(userId, "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"));
+		User user = createUserWithId(userId, "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"), true);
 		when(userRepository.findById(userId)).thenReturn(Optional.of(user));
 
 		UserResponse response = authService.getCurrentUser(userId);
@@ -168,11 +204,14 @@ class AuthServiceTests {
 		assertEquals("alice@example.com", response.email());
 	}
 
-	private User createUserWithId(UUID id, String name, String email, String passwordHash) throws Exception {
+	private User createUserWithId(UUID id, String name, String email, String passwordHash, boolean verified) throws Exception {
 		User user = new User(name, email, passwordHash);
 		Field idField = User.class.getDeclaredField("id");
 		idField.setAccessible(true);
 		idField.set(user, id);
+		if (verified) {
+			user.markEmailVerified(Instant.now().minusSeconds(60));
+		}
 		return user;
 	}
 }

@@ -21,18 +21,21 @@ public class AuthService {
 	private final PasswordEncoder passwordEncoder;
 	private final JwtService jwtService;
 	private final RefreshTokenService refreshTokenService;
+	private final EmailVerificationService emailVerificationService;
 	private final String dummyPasswordHash;
 
 	public AuthService(
 		UserRepository userRepository,
 		PasswordEncoder passwordEncoder,
 		JwtService jwtService,
-		RefreshTokenService refreshTokenService
+		RefreshTokenService refreshTokenService,
+		EmailVerificationService emailVerificationService
 	) {
 		this.userRepository = userRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.refreshTokenService = refreshTokenService;
+		this.emailVerificationService = emailVerificationService;
 		this.dummyPasswordHash = passwordEncoder.encode("timing-dummy-value-not-a-real-password");
 	}
 
@@ -50,6 +53,7 @@ public class AuthService {
 
 		try {
 			User saved = userRepository.saveAndFlush(user);
+			emailVerificationService.issueAndQueueVerificationEmail(saved);
 			return UserResponse.from(saved);
 		}
 		catch (DataIntegrityViolationException ex) {
@@ -76,6 +80,10 @@ public class AuthService {
 			throw new InvalidCredentialsException();
 		}
 
+		if (!user.isEmailVerified()) {
+			throw new EmailNotVerifiedException();
+		}
+
 		String accessToken = jwtService.generateAccessToken(user.getId());
 		String rawRefreshToken = refreshTokenService.createSessionToken(user);
 		LoginResponse response = LoginResponse.bearer(
@@ -100,6 +108,14 @@ public class AuthService {
 
 	public void logout(String rawRefreshToken) {
 		refreshTokenService.revokeSessionByToken(rawRefreshToken);
+	}
+
+	public void verifyEmail(String token) {
+		emailVerificationService.verifyEmail(token);
+	}
+
+	public void resendVerification(String email) {
+		emailVerificationService.resendVerification(email);
 	}
 
 	@Transactional(readOnly = true)

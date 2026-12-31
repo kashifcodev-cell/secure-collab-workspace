@@ -1,30 +1,55 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import {
   ApiError,
   type FieldErrors,
   isValidEmail,
   loginUser,
+  resendVerificationEmail,
 } from '../api/auth.ts';
 import { AuthShell } from './AuthShell.tsx';
 
 interface LoginPageProps {
   initialEmail?: string;
   notice?: string | null;
+  initialError?: string | null;
+  allowResendOnMount?: boolean;
   onLoginSuccess: (accessToken: string) => void;
   onSwitchToRegister: () => void;
 }
 
+const RESEND_COOLDOWN_SECONDS = 60;
+
 export function LoginPage({
   initialEmail = '',
   notice = null,
+  initialError = null,
+  allowResendOnMount = false,
   onLoginSuccess,
   onSwitchToRegister,
 }: LoginPageProps) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(initialError);
+  const [statusNotice, setStatusNotice] = useState<string | null>(notice);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showResend, setShowResend] = useState(allowResendOnMount);
+  const [isResending, setIsResending] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) {
+      return;
+    }
+
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [resendCooldown]);
 
   function validate(): FieldErrors {
     const errors: FieldErrors = {};
@@ -46,6 +71,7 @@ export function LoginPage({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
+    setStatusNotice(null);
 
     const validationErrors = validate();
     if (Object.keys(validationErrors).length > 0) {
@@ -65,6 +91,9 @@ export function LoginPage({
           setFieldErrors(err.fieldErrors);
           setFormError('Please check the highlighted fields and try again.');
         } else {
+          if (err.status === 403 && err.code === 'EMAIL_NOT_VERIFIED') {
+            setShowResend(true);
+          }
           setFormError(err.message);
         }
       } else {
@@ -72,6 +101,34 @@ export function LoginPage({
       }
     } finally {
       setIsSubmitting(false);
+    }
+  }
+
+  async function handleResend() {
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !isValidEmail(trimmedEmail)) {
+      setFieldErrors((prev) => ({
+        ...prev,
+        email: 'Enter your email address above to resend the verification link.',
+      }));
+      return;
+    }
+
+    setFormError(null);
+    setIsResending(true);
+
+    try {
+      const response = await resendVerificationEmail(trimmedEmail);
+      setStatusNotice(response.message);
+      setResendCooldown(RESEND_COOLDOWN_SECONDS);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormError(err.message);
+      } else {
+        setFormError('Could not resend verification email. Please try again.');
+      }
+    } finally {
+      setIsResending(false);
     }
   }
 
@@ -85,13 +142,34 @@ export function LoginPage({
     }
   }
 
+  const resendAction = showResend ? (
+    <div className="resend-row">
+      <button
+        className="trio-link-btn resend-btn"
+        type="button"
+        onClick={() => {
+          void handleResend();
+        }}
+        disabled={isResending || resendCooldown > 0}
+      >
+        {isResending
+          ? 'Sending verification email…'
+          : resendCooldown > 0
+            ? `Resend available in ${resendCooldown}s`
+            : 'Resend verification email'}
+      </button>
+    </div>
+  ) : null;
+
   const banner = formError ? (
     <div className="alert alert-error trio-alert" role="alert">
-      {formError}
+      <p className="trio-alert-text">{formError}</p>
+      {resendAction}
     </div>
-  ) : notice ? (
+  ) : statusNotice ? (
     <div className="alert alert-success trio-alert" role="status">
-      {notice}
+      <p className="trio-alert-text">{statusNotice}</p>
+      {resendAction}
     </div>
   ) : null;
 

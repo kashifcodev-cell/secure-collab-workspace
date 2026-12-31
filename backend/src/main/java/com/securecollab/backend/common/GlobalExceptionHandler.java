@@ -11,7 +11,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
+import com.securecollab.backend.auth.EmailNotVerifiedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
+import com.securecollab.backend.auth.InvalidVerificationTokenException;
 import com.securecollab.backend.project.ProjectNotFoundException;
 
 @RestControllerAdvice
@@ -26,6 +28,21 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(EmailAlreadyUsedException.class)
 	public ResponseEntity<Map<String, String>> handleEmailAlreadyUsed(EmailAlreadyUsedException ex) {
 		return ResponseEntity.status(HttpStatus.CONFLICT)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(EmailNotVerifiedException.class)
+	public ResponseEntity<Map<String, String>> handleEmailNotVerified(EmailNotVerifiedException ex) {
+		return ResponseEntity.status(HttpStatus.FORBIDDEN)
+			.body(Map.of(
+				"error", ex.getMessage(),
+				"code", EmailNotVerifiedException.ERROR_CODE
+			));
+	}
+
+	@ExceptionHandler(InvalidVerificationTokenException.class)
+	public ResponseEntity<Map<String, String>> handleInvalidVerificationToken(InvalidVerificationTokenException ex) {
+		return ResponseEntity.badRequest()
 			.body(Map.of("error", ex.getMessage()));
 	}
 

@@ -44,6 +44,23 @@ public class AuthController {
 		return authService.register(request);
 	}
 
+	@PostMapping("/verify-email")
+	public ResponseEntity<Map<String, String>> verifyEmail(@Valid @RequestBody VerifyEmailRequest request) {
+		authService.verifyEmail(request.token());
+		return ResponseEntity.ok(Map.of("message", "Email verified successfully. You can now log in."));
+	}
+
+	@PostMapping("/resend-verification")
+	public ResponseEntity<Map<String, String>> resendVerification(
+		@Valid @RequestBody ResendVerificationRequest request
+	) {
+		authService.resendVerification(request.email());
+		return ResponseEntity.ok(Map.of(
+			"message",
+			"If an unverified account exists for that email, a verification link has been sent."
+		));
+	}
+
 	@PostMapping("/login")
 	public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
 		AuthService.AuthSessionResult result = authService.login(request);

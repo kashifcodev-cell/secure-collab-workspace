@@ -12,21 +12,33 @@ export interface LoginResponse {
   user: UserResponse;
 }
 
+export interface MessageResponse {
+  message: string;
+}
+
 export type FieldErrors = Record<string, string>;
 
 interface ErrorResponseBody {
   error?: string;
+  code?: string;
   details?: FieldErrors;
 }
 
 export class ApiError extends Error {
   readonly status: number;
+  readonly code?: string;
   readonly fieldErrors: FieldErrors;
 
-  constructor(status: number, message: string, fieldErrors: FieldErrors = {}) {
+  constructor(
+    status: number,
+    message: string,
+    fieldErrors: FieldErrors = {},
+    code?: string,
+  ) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
+    this.code = code;
     this.fieldErrors = fieldErrors;
   }
 }
@@ -110,6 +122,8 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
     return new ApiError(
       403,
       body?.error || 'Request blocked for security reasons. Please try again.',
+      fieldErrors,
+      body?.code,
     );
   }
 
@@ -239,6 +253,38 @@ export function registerUser(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, email, password }),
+  });
+}
+
+const verifyInFlight = new Map<string, Promise<MessageResponse>>();
+
+/**
+ * Deduplicates verification calls per token so React StrictMode double-mounts
+ * do not submit the same single-use token twice.
+ */
+export function verifyEmail(token: string): Promise<MessageResponse> {
+  const existing = verifyInFlight.get(token);
+  if (existing) {
+    return existing;
+  }
+
+  const request = requestJson<MessageResponse>('/api/auth/verify-email', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token }),
+  }).finally(() => {
+    verifyInFlight.delete(token);
+  });
+
+  verifyInFlight.set(token, request);
+  return request;
+}
+
+export function resendVerificationEmail(email: string): Promise<MessageResponse> {
+  return requestJson<MessageResponse>('/api/auth/resend-verification', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email }),
   });
 }
 

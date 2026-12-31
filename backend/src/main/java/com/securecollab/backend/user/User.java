@@ -28,6 +28,12 @@ public class User {
 	@Column(name = "password_hash", nullable = false, length = 255)
 	private String passwordHash;
 
+	@Column(name = "email_verified", nullable = false)
+	private boolean emailVerified;
+
+	@Column(name = "email_verified_at")
+	private Instant emailVerifiedAt;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -38,6 +44,7 @@ public class User {
 		this.name = name;
 		this.email = email;
 		this.passwordHash = passwordHash;
+		this.emailVerified = false;
 	}
 
 	@PrePersist
@@ -61,6 +68,19 @@ public class User {
 
 	public String getPasswordHash() {
 		return passwordHash;
+	}
+
+	public boolean isEmailVerified() {
+		return emailVerified;
+	}
+
+	public Instant getEmailVerifiedAt() {
+		return emailVerifiedAt;
+	}
+
+	public void markEmailVerified(Instant verifiedAt) {
+		this.emailVerified = true;
+		this.emailVerifiedAt = verifiedAt;
 	}
 
 	public Instant getCreatedAt() {

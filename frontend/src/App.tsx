@@ -5,6 +5,7 @@ import {
   logoutSession,
   refreshSession,
   type UserResponse,
+  verifyEmail,
 } from './api/auth.ts';
 import { DashboardPage } from './components/DashboardPage.tsx';
 import { LoginPage } from './components/LoginPage.tsx';
@@ -24,6 +25,8 @@ function App() {
   const [profileRequestKey, setProfileRequestKey] = useState(0);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [loginNotice, setLoginNotice] = useState<string | null>(null);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [allowResendOnLogin, setAllowResendOnLogin] = useState(false);
   const [prefilledEmail, setPrefilledEmail] = useState('');
   const silentRefreshAttemptedRef = useRef(false);
 
@@ -32,6 +35,8 @@ function App() {
     setUser(null);
     setSelectedProjectId(null);
     setDashboardError(null);
+    setLoginError(null);
+    setAllowResendOnLogin(false);
     setLoginNotice(notice);
     setView('login');
   }, []);
@@ -55,9 +60,47 @@ function App() {
       });
   }, [clearClientSession]);
 
-  // Restore session on page refresh using the HttpOnly refresh cookie.
+  // Handle email verification links (?verifyToken=...) or restore session on page refresh.
   useEffect(() => {
     let active = true;
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verifyToken');
+
+    if (verifyToken) {
+      window.history.replaceState({}, '', window.location.pathname);
+      verifyEmail(verifyToken)
+        .then((res) => {
+          if (!active) {
+            return;
+          }
+          setLoginError(null);
+          setAllowResendOnLogin(false);
+          setLoginNotice(res.message);
+          setView('login');
+        })
+        .catch((err) => {
+          if (!active) {
+            return;
+          }
+          setLoginNotice(null);
+          setAllowResendOnLogin(true);
+          setLoginError(
+            err instanceof ApiError
+              ? err.message
+              : 'Could not verify your email. Please request a new verification link.',
+          );
+          setView('login');
+        })
+        .finally(() => {
+          if (active) {
+            setIsCheckingSession(false);
+          }
+        });
+
+      return () => {
+        active = false;
+      };
+    }
 
     refreshSession()
       .then((session) => {
@@ -125,13 +168,19 @@ function App() {
 
   function handleRegistered(email: string) {
     setPrefilledEmail(email);
-    setLoginNotice('Account created successfully. Please log in.');
+    setLoginError(null);
+    setAllowResendOnLogin(true);
+    setLoginNotice(
+      'Account created! Check your email for a verification link before logging in.',
+    );
     setView('login');
   }
 
   function handleLoginSuccess(token: string) {
     silentRefreshAttemptedRef.current = false;
     setLoginNotice(null);
+    setLoginError(null);
+    setAllowResendOnLogin(false);
     setUser(null);
     setSelectedProjectId(null);
     setDashboardError(null);
@@ -152,11 +201,15 @@ function App() {
 
   function handleSwitchToRegister() {
     setLoginNotice(null);
+    setLoginError(null);
+    setAllowResendOnLogin(false);
     setView('register');
   }
 
   function handleSwitchToLogin() {
     setLoginNotice(null);
+    setLoginError(null);
+    setAllowResendOnLogin(false);
     setView('login');
   }
 
@@ -194,9 +247,11 @@ function App() {
   if (view === 'login') {
     return (
       <LoginPage
-        key={`${prefilledEmail}-${loginNotice ?? ''}`}
+        key={`${prefilledEmail}-${loginNotice ?? ''}-${loginError ?? ''}`}
         initialEmail={prefilledEmail}
         notice={loginNotice}
+        initialError={loginError}
+        allowResendOnMount={allowResendOnLogin}
         onLoginSuccess={handleLoginSuccess}
         onSwitchToRegister={handleSwitchToRegister}
       />

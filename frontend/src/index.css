@@ -1216,3 +1216,15 @@ body {
   font-weight: 700;
   color: #f8fafc;
 }
+
+.trio-alert-text {
+  margin: 0;
+}
+
+.resend-row {
+  margin-top: 0.55rem;
+}
+
+.resend-btn {
+  font-size: 0.86rem;
+}

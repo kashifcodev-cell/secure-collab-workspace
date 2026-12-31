@@ -4,6 +4,7 @@ import static org.hamcrest.Matchers.allOf;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,8 +37,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.securecollab.backend.auth.AuthController;
 import com.securecollab.backend.auth.AuthService;
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
+import com.securecollab.backend.auth.EmailNotVerifiedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
 import com.securecollab.backend.auth.InvalidRefreshTokenException;
+import com.securecollab.backend.auth.InvalidVerificationTokenException;
 import com.securecollab.backend.auth.JwtService;
 import com.securecollab.backend.auth.LoginRequest;
 import com.securecollab.backend.auth.LoginResponse;
@@ -240,6 +243,60 @@ class AuthControllerTests {
 				.content(payload))
 			.andExpect(status().isUnauthorized())
 			.andExpect(jsonPath("$.error").value("Invalid email or password"));
+	}
+
+	@Test
+	void loginReturnsForbiddenWithCodeWhenEmailNotVerified() throws Exception {
+		when(authService.login(any(LoginRequest.class)))
+			.thenThrow(new EmailNotVerifiedException());
+
+		String payload = """
+			{
+			  "email": "alice@example.com",
+			  "password": "StrongPassword123!"
+			}
+			""";
+
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(payload))
+			.andExpect(status().isForbidden())
+			.andExpect(jsonPath("$.error").value("Please verify your email address before logging in."))
+			.andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+	}
+
+	@Test
+	void verifyEmailReturnsOkForValidTokenAndBadRequestForInvalidToken() throws Exception {
+		mockMvc.perform(post("/api/auth/verify-email")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"token\":\"valid-token\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value("Email verified successfully. You can now log in."));
+
+		verify(authService).verifyEmail("valid-token");
+
+		doThrow(new InvalidVerificationTokenException())
+			.when(authService)
+			.verifyEmail("expired-token");
+
+		mockMvc.perform(post("/api/auth/verify-email")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"token\":\"expired-token\"}"))
+			.andExpect(status().isBadRequest())
+			.andExpect(jsonPath("$.error").value("Invalid or expired verification link."));
+	}
+
+	@Test
+	void resendVerificationAlwaysReturnsGenericSuccessMessage() throws Exception {
+		mockMvc.perform(post("/api/auth/resend-verification")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"alice@example.com\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.message").value(
+				"If an unverified account exists for that email, a verification link has been sent."
+			));
+
+		verify(authService).resendVerification("alice@example.com");
 	}
 
 	@Test
