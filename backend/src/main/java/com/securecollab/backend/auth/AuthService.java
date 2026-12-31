@@ -22,6 +22,7 @@ public class AuthService {
 	private final JwtService jwtService;
 	private final RefreshTokenService refreshTokenService;
 	private final EmailVerificationService emailVerificationService;
+	private final TwoFactorService twoFactorService;
 	private final String dummyPasswordHash;
 
 	public AuthService(
@@ -29,13 +30,15 @@ public class AuthService {
 		PasswordEncoder passwordEncoder,
 		JwtService jwtService,
 		RefreshTokenService refreshTokenService,
-		EmailVerificationService emailVerificationService
+		EmailVerificationService emailVerificationService,
+		TwoFactorService twoFactorService
 	) {
 		this.userRepository = userRepository;
 		this.passwordEncoder = passwordEncoder;
 		this.jwtService = jwtService;
 		this.refreshTokenService = refreshTokenService;
 		this.emailVerificationService = emailVerificationService;
+		this.twoFactorService = twoFactorService;
 		this.dummyPasswordHash = passwordEncoder.encode("timing-dummy-value-not-a-real-password");
 	}
 
@@ -84,6 +87,23 @@ public class AuthService {
 			throw new EmailNotVerifiedException();
 		}
 
+		if (user.isTotpEnabled()) {
+			String challengeToken = twoFactorService.createLoginChallenge(user);
+			return new AuthSessionResult(LoginResponse.twoFactorChallenge(challengeToken), null);
+		}
+
+		String accessToken = jwtService.generateAccessToken(user.getId());
+		String rawRefreshToken = refreshTokenService.createSessionToken(user);
+		LoginResponse response = LoginResponse.bearer(
+			accessToken,
+			jwtService.getExpirationSeconds(),
+			UserResponse.from(user)
+		);
+		return new AuthSessionResult(response, rawRefreshToken);
+	}
+
+	public AuthSessionResult completeTwoFactorLogin(String challengeToken, String code) {
+		User user = twoFactorService.verifyLoginChallenge(challengeToken, code);
 		String accessToken = jwtService.generateAccessToken(user.getId());
 		String rawRefreshToken = refreshTokenService.createSessionToken(user);
 		LoginResponse response = LoginResponse.bearer(

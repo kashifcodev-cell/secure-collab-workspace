@@ -34,6 +34,27 @@ public class User {
 	@Column(name = "email_verified_at")
 	private Instant emailVerifiedAt;
 
+	@Column(name = "totp_enabled", nullable = false)
+	private boolean totpEnabled;
+
+	@Column(name = "totp_secret_encrypted")
+	private String totpSecretEncrypted;
+
+	@Column(name = "totp_enabled_at")
+	private Instant totpEnabledAt;
+
+	@Column(name = "totp_last_used_step")
+	private Long totpLastUsedStep;
+
+	@Column(name = "totp_failed_attempts", nullable = false)
+	private int totpFailedAttempts;
+
+	@Column(name = "totp_failed_window_started_at")
+	private Instant totpFailedWindowStartedAt;
+
+	@Column(name = "totp_locked_until")
+	private Instant totpLockedUntil;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
@@ -81,6 +102,80 @@ public class User {
 	public void markEmailVerified(Instant verifiedAt) {
 		this.emailVerified = true;
 		this.emailVerifiedAt = verifiedAt;
+	}
+
+	public boolean isTotpEnabled() {
+		return totpEnabled;
+	}
+
+	public String getTotpSecretEncrypted() {
+		return totpSecretEncrypted;
+	}
+
+	public Instant getTotpEnabledAt() {
+		return totpEnabledAt;
+	}
+
+	public Long getTotpLastUsedStep() {
+		return totpLastUsedStep;
+	}
+
+	public int getTotpFailedAttempts() {
+		return totpFailedAttempts;
+	}
+
+	public Instant getTotpFailedWindowStartedAt() {
+		return totpFailedWindowStartedAt;
+	}
+
+	public Instant getTotpLockedUntil() {
+		return totpLockedUntil;
+	}
+
+	public void setPendingTotpSecret(String encryptedSecret) {
+		this.totpSecretEncrypted = encryptedSecret;
+		this.totpEnabled = false;
+		this.totpEnabledAt = null;
+		this.totpLastUsedStep = null;
+	}
+
+	public void enableTotp(Instant enabledAt, long initialStep) {
+		this.totpEnabled = true;
+		this.totpEnabledAt = enabledAt;
+		this.totpLastUsedStep = initialStep;
+	}
+
+	public void disableTotp() {
+		this.totpEnabled = false;
+		this.totpSecretEncrypted = null;
+		this.totpEnabledAt = null;
+		this.totpLastUsedStep = null;
+	}
+
+	public void updateTotpLastUsedStep(long step) {
+		this.totpLastUsedStep = step;
+	}
+
+	public void recordTotpFailure(Instant now, int maxAttempts, long windowMinutes, long lockoutMinutes) {
+		if (this.totpFailedWindowStartedAt == null
+			|| this.totpFailedWindowStartedAt.plusSeconds(windowMinutes * 60L).isBefore(now)) {
+			this.totpFailedWindowStartedAt = now;
+			this.totpFailedAttempts = 1;
+		} else {
+			this.totpFailedAttempts += 1;
+		}
+
+		if (this.totpFailedAttempts >= maxAttempts) {
+			this.totpLockedUntil = now.plusSeconds(lockoutMinutes * 60L);
+			this.totpFailedAttempts = 0;
+			this.totpFailedWindowStartedAt = null;
+		}
+	}
+
+	public void resetTotpFailures() {
+		this.totpFailedAttempts = 0;
+		this.totpFailedWindowStartedAt = null;
+		this.totpLockedUntil = null;
 	}
 
 	public Instant getCreatedAt() {

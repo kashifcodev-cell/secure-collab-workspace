@@ -16,6 +16,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.servlet.http.Cookie;
@@ -46,6 +47,10 @@ import com.securecollab.backend.auth.LoginRequest;
 import com.securecollab.backend.auth.LoginResponse;
 import com.securecollab.backend.auth.RefreshTokenCookieHelper;
 import com.securecollab.backend.auth.RegisterRequest;
+import com.securecollab.backend.auth.TooManyTwoFactorAttemptsException;
+import com.securecollab.backend.auth.TotpSetupResponse;
+import com.securecollab.backend.auth.TwoFactorAlreadyEnabledException;
+import com.securecollab.backend.auth.TwoFactorService;
 import com.securecollab.backend.auth.UserResponse;
 import com.securecollab.backend.common.GlobalExceptionHandler;
 import com.securecollab.backend.config.SecurityConfig;
@@ -62,6 +67,9 @@ class AuthControllerTests {
 
 	@MockitoBean
 	private AuthService authService;
+
+	@MockitoBean
+	private TwoFactorService twoFactorService;
 
 	@Test
 	void registerReturnsCreatedUserWithoutPasswordHash() throws Exception {
@@ -263,6 +271,114 @@ class AuthControllerTests {
 			.andExpect(status().isForbidden())
 			.andExpect(jsonPath("$.error").value("Please verify your email address before logging in."))
 			.andExpect(jsonPath("$.code").value("EMAIL_NOT_VERIFIED"));
+	}
+
+	@Test
+	void loginForTwoFactorUserReturnsChallengeWithoutAccessTokenOrRefreshCookie() throws Exception {
+		when(authService.login(any(LoginRequest.class)))
+			.thenReturn(new AuthService.AuthSessionResult(
+				LoginResponse.twoFactorChallenge("challenge-123"),
+				null
+			));
+
+		String payload = """
+			{
+			  "email": "alice@example.com",
+			  "password": "StrongPassword123!"
+			}
+			""";
+
+		mockMvc.perform(post("/api/auth/login")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content(payload))
+			.andExpect(status().isOk())
+			.andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
+			.andExpect(jsonPath("$.requiresTwoFactor").value(true))
+			.andExpect(jsonPath("$.challengeToken").value("challenge-123"))
+			.andExpect(jsonPath("$.accessToken").doesNotExist());
+	}
+
+	@Test
+	void completeTwoFactorLoginIssuesAccessTokenAndRefreshCookie() throws Exception {
+		UUID id = UUID.randomUUID();
+		Instant createdAt = Instant.parse("2026-12-31T03:00:00Z");
+		UserResponse user = new UserResponse(id, "Alice", "alice@example.com", true, createdAt);
+		when(authService.completeTwoFactorLogin("challenge-123", "123456"))
+			.thenReturn(new AuthService.AuthSessionResult(
+				LoginResponse.bearer("jwt-after-2fa", 900L, user),
+				"refresh-after-2fa"
+			));
+
+		mockMvc.perform(post("/api/auth/login/2fa")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"challengeToken\":\"challenge-123\",\"code\":\"123456\"}"))
+			.andExpect(status().isOk())
+			.andExpect(header().string(HttpHeaders.SET_COOKIE, allOf(
+				containsString("refresh_token=refresh-after-2fa"),
+				containsString("HttpOnly"),
+				containsString("SameSite=Strict")
+			)))
+			.andExpect(jsonPath("$.accessToken").value("jwt-after-2fa"))
+			.andExpect(jsonPath("$.user.twoFactorEnabled").value(true));
+	}
+
+	@Test
+	void twoFactorLoginReturnsTooManyRequestsWhenAccountLocked() throws Exception {
+		when(authService.completeTwoFactorLogin("challenge-123", "000000"))
+			.thenThrow(new TooManyTwoFactorAttemptsException());
+
+		mockMvc.perform(post("/api/auth/login/2fa")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"challengeToken\":\"challenge-123\",\"code\":\"000000\"}"))
+			.andExpect(status().isTooManyRequests())
+			.andExpect(jsonPath("$.error").value("Too many failed verification attempts. Please try again in 15 minutes."));
+	}
+
+	@Test
+	void twoFactorSetupEnableAndDisableEndpointsWorkAndPassCurrentRefreshCookie() throws Exception {
+		UUID userId = UUID.randomUUID();
+		Instant now = Instant.now();
+		String validToken = createToken(userId, now, now.plusSeconds(900));
+
+		when(twoFactorService.setup(userId, "StrongPassword123!"))
+			.thenReturn(new TotpSetupResponse("MANUALKEY", "otpauth://totp/test", "data:image/png;base64,abc"));
+
+		mockMvc.perform(post("/api/auth/2fa/setup")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"password\":\"StrongPassword123!\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.manualKey").value("MANUALKEY"))
+			.andExpect(jsonPath("$.qrCodeDataUrl").value("data:image/png;base64,abc"));
+
+		when(twoFactorService.setup(userId, "StrongPassword123!"))
+			.thenThrow(new TwoFactorAlreadyEnabledException());
+
+		mockMvc.perform(post("/api/auth/2fa/setup")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken)
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"password\":\"StrongPassword123!\"}"))
+			.andExpect(status().isConflict());
+
+		when(twoFactorService.enable(userId, "123456", "active-refresh"))
+			.thenReturn(List.of("CODE-1", "CODE-2"));
+
+		mockMvc.perform(post("/api/auth/2fa/enable")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken)
+				.cookie(new Cookie("refresh_token", "active-refresh"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"code\":\"123456\"}"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.recoveryCodes.length()").value(2));
+
+		mockMvc.perform(post("/api/auth/2fa/disable")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + validToken)
+				.cookie(new Cookie("refresh_token", "active-refresh"))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"password\":\"StrongPassword123!\",\"code\":\"123456\"}"))
+			.andExpect(status().isNoContent());
+
+		verify(twoFactorService).disable(userId, "StrongPassword123!", "123456", "active-refresh");
 	}
 
 	@Test

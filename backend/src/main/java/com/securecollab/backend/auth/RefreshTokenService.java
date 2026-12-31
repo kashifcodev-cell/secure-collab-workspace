@@ -106,6 +106,22 @@ public class RefreshTokenService {
 		existing.ifPresent(token -> refreshTokenRepository.revokeSession(token.getSessionId(), now));
 	}
 
+	@Transactional
+	public void revokeOtherSessionsForUser(UUID userId, String currentRawRefreshToken) {
+		Instant now = Instant.now();
+		if (currentRawRefreshToken == null || currentRawRefreshToken.isBlank()) {
+			refreshTokenRepository.revokeAllSessionsForUser(userId, now);
+			return;
+		}
+
+		Optional<RefreshToken> current = refreshTokenRepository.findByTokenHash(hashToken(currentRawRefreshToken));
+		if (current.isPresent() && current.get().getUser().getId().equals(userId)) {
+			refreshTokenRepository.revokeAllSessionsForUserExcept(userId, current.get().getSessionId(), now);
+		} else {
+			refreshTokenRepository.revokeAllSessionsForUser(userId, now);
+		}
+	}
+
 	public static String hashToken(String rawToken) {
 		try {
 			MessageDigest digest = MessageDigest.getInstance("SHA-256");

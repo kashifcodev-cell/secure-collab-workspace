@@ -40,6 +40,7 @@ import com.securecollab.backend.auth.JwtService;
 import com.securecollab.backend.auth.LoginRequest;
 import com.securecollab.backend.auth.RefreshTokenService;
 import com.securecollab.backend.auth.RegisterRequest;
+import com.securecollab.backend.auth.TwoFactorService;
 import com.securecollab.backend.auth.UserResponse;
 import com.securecollab.backend.user.User;
 import com.securecollab.backend.user.UserRepository;
@@ -51,6 +52,7 @@ class AuthServiceTests {
 	private UserRepository userRepository;
 	private RefreshTokenService refreshTokenService;
 	private EmailVerificationService emailVerificationService;
+	private TwoFactorService twoFactorService;
 	private PasswordEncoder passwordEncoder;
 	private JwtDecoder jwtDecoder;
 	private AuthService authService;
@@ -60,6 +62,7 @@ class AuthServiceTests {
 		userRepository = mock(UserRepository.class);
 		refreshTokenService = mock(RefreshTokenService.class);
 		emailVerificationService = mock(EmailVerificationService.class);
+		twoFactorService = mock(TwoFactorService.class);
 		passwordEncoder = new BCryptPasswordEncoder();
 		SecretKeySpec key = new SecretKeySpec(TEST_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
 		JwtEncoder jwtEncoder = new NimbusJwtEncoder(new ImmutableSecret<>(key));
@@ -70,7 +73,8 @@ class AuthServiceTests {
 			passwordEncoder,
 			jwtService,
 			refreshTokenService,
-			emailVerificationService
+			emailVerificationService,
+			twoFactorService
 		);
 	}
 
@@ -149,6 +153,58 @@ class AuthServiceTests {
 			() -> authService.login(new LoginRequest("alice@example.com", "Str0ngPass!"))
 		);
 		verify(refreshTokenService, never()).createSessionToken(any(User.class));
+		verify(twoFactorService, never()).createLoginChallenge(any(User.class));
+	}
+
+	@Test
+	void emailVerificationCheckedBeforeTwoFactorChallenge() throws Exception {
+		User unverifiedWith2fa = createUserWithId(
+			UUID.randomUUID(),
+			"Alice",
+			"alice@example.com",
+			passwordEncoder.encode("Str0ngPass!"),
+			false
+		);
+		unverifiedWith2fa.enableTotp(Instant.now(), 1L);
+		when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(unverifiedWith2fa));
+
+		assertThrows(
+			EmailNotVerifiedException.class,
+			() -> authService.login(new LoginRequest("alice@example.com", "Str0ngPass!"))
+		);
+		verify(twoFactorService, never()).createLoginChallenge(any(User.class));
+	}
+
+	@Test
+	void loginWithTwoFactorEnabledReturnsChallengeWithoutIssuingTokens() throws Exception {
+		UUID userId = UUID.randomUUID();
+		User user = createUserWithId(userId, "Alice", "alice@example.com", passwordEncoder.encode("Str0ngPass!"), true);
+		user.enableTotp(Instant.now(), 1L);
+		when(userRepository.findByEmail("alice@example.com")).thenReturn(Optional.of(user));
+		when(twoFactorService.createLoginChallenge(user)).thenReturn("raw-challenge-token");
+
+		AuthService.AuthSessionResult result = authService.login(new LoginRequest("alice@example.com", "Str0ngPass!"));
+
+		assertTrue(result.loginResponse().requiresTwoFactor());
+		assertEquals("raw-challenge-token", result.loginResponse().challengeToken());
+		assertEquals(null, result.loginResponse().accessToken());
+		assertEquals(null, result.rawRefreshToken());
+		verify(refreshTokenService, never()).createSessionToken(any(User.class));
+	}
+
+	@Test
+	void completeTwoFactorLoginIssuesAccessAndRefreshTokens() throws Exception {
+		UUID userId = UUID.randomUUID();
+		User user = createUserWithId(userId, "Alice", "alice@example.com", "hash", true);
+		when(twoFactorService.verifyLoginChallenge("raw-challenge-token", "123456")).thenReturn(user);
+		when(refreshTokenService.createSessionToken(user)).thenReturn("new-refresh-token");
+
+		AuthService.AuthSessionResult result = authService.completeTwoFactorLogin("raw-challenge-token", "123456");
+
+		assertEquals("new-refresh-token", result.rawRefreshToken());
+		assertEquals(userId, result.loginResponse().user().id());
+		Jwt decoded = jwtDecoder.decode(result.loginResponse().accessToken());
+		assertEquals(userId.toString(), decoded.getSubject());
 	}
 
 	@Test

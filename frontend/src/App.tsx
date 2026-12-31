@@ -52,7 +52,9 @@ function App() {
     refreshSession()
       .then((session) => {
         silentRefreshAttemptedRef.current = false;
-        setAccessToken(session.accessToken);
+        if (session.accessToken) {
+          setAccessToken(session.accessToken);
+        }
       })
       .catch(() => {
         silentRefreshAttemptedRef.current = false;
@@ -107,8 +109,12 @@ function App() {
         if (!active) {
           return;
         }
-        setAccessToken(session.accessToken);
-        setView('dashboard');
+        if (session.accessToken) {
+          setAccessToken(session.accessToken);
+          setView('dashboard');
+        } else {
+          setView('login');
+        }
       })
       .catch(() => {
         if (!active) {

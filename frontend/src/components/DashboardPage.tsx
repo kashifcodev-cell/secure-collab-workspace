@@ -6,6 +6,7 @@ import {
   listProjects,
   type ProjectResponse,
 } from '../api/projects.ts';
+import { TwoFactorPanel } from './TwoFactorPanel.tsx';
 
 interface DashboardPageProps {
   accessToken: string;
@@ -337,6 +338,15 @@ export function DashboardPage({
           </form>
         </div>
       </div>
+
+      {user && (
+        <TwoFactorPanel
+          accessToken={accessToken}
+          twoFactorEnabled={user.twoFactorEnabled}
+          onStatusChanged={onRetryUser}
+          onUnauthorized={onUnauthorized}
+        />
+      )}
     </section>
   );
 }

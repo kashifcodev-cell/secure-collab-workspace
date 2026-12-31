@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from 'react';
 import {
   ApiError,
+  completeTwoFactorLogin,
   type FieldErrors,
   isValidEmail,
   loginUser,
@@ -29,6 +30,8 @@ export function LoginPage({
 }: LoginPageProps) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState('');
+  const [challengeToken, setChallengeToken] = useState<string | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(initialError);
   const [statusNotice, setStatusNotice] = useState<string | null>(notice);
@@ -51,7 +54,7 @@ export function LoginPage({
     };
   }, [resendCooldown]);
 
-  function validate(): FieldErrors {
+  function validatePasswordStep(): FieldErrors {
     const errors: FieldErrors = {};
     const trimmedEmail = email.trim();
 
@@ -68,12 +71,12 @@ export function LoginPage({
     return errors;
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setFormError(null);
     setStatusNotice(null);
 
-    const validationErrors = validate();
+    const validationErrors = validatePasswordStep();
     if (Object.keys(validationErrors).length > 0) {
       setFieldErrors(validationErrors);
       return;
@@ -84,7 +87,18 @@ export function LoginPage({
 
     try {
       const response = await loginUser(email.trim(), password);
-      onLoginSuccess(response.accessToken);
+      if (response.requiresTwoFactor && response.challengeToken) {
+        setChallengeToken(response.challengeToken);
+        setPassword('');
+        setTwoFactorCode('');
+        setStatusNotice(
+          'Enter the 6-digit code from your authenticator app or a recovery code.',
+        );
+        return;
+      }
+      if (response.accessToken) {
+        onLoginSuccess(response.accessToken);
+      }
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 400 && Object.keys(err.fieldErrors).length > 0) {
@@ -102,6 +116,54 @@ export function LoginPage({
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  async function handleTwoFactorSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    setStatusNotice(null);
+
+    const trimmedCode = twoFactorCode.trim();
+    if (!trimmedCode) {
+      setFieldErrors({ code: 'Verification or recovery code is required.' });
+      return;
+    }
+
+    if (!challengeToken) {
+      setFormError('Your login challenge expired. Please log in again.');
+      return;
+    }
+
+    setFieldErrors({});
+    setIsSubmitting(true);
+
+    try {
+      const response = await completeTwoFactorLogin(challengeToken, trimmedCode);
+      if (response.accessToken) {
+        onLoginSuccess(response.accessToken);
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        if (err.status === 400 && Object.keys(err.fieldErrors).length > 0) {
+          setFieldErrors(err.fieldErrors);
+          setFormError('Please enter a valid verification or recovery code.');
+        } else {
+          setFormError(err.message);
+        }
+      } else {
+        setFormError('Unable to verify code. Please try again.');
+      }
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  function handleBackToPassword() {
+    setChallengeToken(null);
+    setTwoFactorCode('');
+    setFieldErrors({});
+    setFormError(null);
+    setStatusNotice(null);
   }
 
   async function handleResend() {
@@ -142,7 +204,7 @@ export function LoginPage({
     }
   }
 
-  const resendAction = showResend ? (
+  const resendAction = showResend && !challengeToken ? (
     <div className="resend-row">
       <button
         className="trio-link-btn resend-btn"
@@ -176,11 +238,15 @@ export function LoginPage({
   return (
     <AuthShell
       activeView="login"
-      heading="Welcome back to TrioEngineer"
+      heading={
+        challengeToken
+          ? 'Two-factor verification'
+          : 'Welcome back to TrioEngineer'
+      }
       headingId="login-heading"
       subtitle="Build code together, securely."
       banner={banner}
-      onSelectLogin={() => {}}
+      onSelectLogin={handleBackToPassword}
       onSelectRegister={onSwitchToRegister}
       footer={
         <p className="trio-switch">
@@ -196,72 +262,132 @@ export function LoginPage({
         </p>
       }
     >
-      <form className="auth-form trio-form" onSubmit={handleSubmit} noValidate>
-        <div className="field">
-          <label htmlFor="login-email">Email</label>
-          <input
-            id="login-email"
-            name="email"
-            type="email"
-            autoComplete="email"
-            placeholder="you@example.com"
-            value={email}
-            onChange={(event) => {
-              setEmail(event.target.value);
-              clearFieldError('email');
-            }}
-            aria-invalid={Boolean(fieldErrors.email)}
-            aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
-            disabled={isSubmitting}
-          />
-          {fieldErrors.email && (
-            <p className="field-error" id="login-email-error">
-              {fieldErrors.email}
-            </p>
-          )}
-        </div>
-
-        <div className="field">
-          <div className="label-row">
-            <label htmlFor="login-password">Password</label>
-            <button
-              className="forgot-btn"
-              type="button"
-              disabled
-              aria-disabled="true"
-            >
-              <span>Forgot password?</span>
-              <span className="coming-soon-badge">Coming soon</span>
-            </button>
+      {challengeToken ? (
+        <form
+          className="auth-form trio-form"
+          onSubmit={handleTwoFactorSubmit}
+          noValidate
+        >
+          <div className="field">
+            <label htmlFor="login-2fa-code">Authentication code</label>
+            <input
+              id="login-2fa-code"
+              name="code"
+              type="text"
+              inputMode="text"
+              autoComplete="one-time-code"
+              placeholder="6-digit code or XXXX-XXXX-XXXX-XXXX"
+              value={twoFactorCode}
+              onChange={(event) => {
+                setTwoFactorCode(event.target.value);
+                clearFieldError('code');
+              }}
+              aria-invalid={Boolean(fieldErrors.code)}
+              aria-describedby={
+                fieldErrors.code ? 'login-2fa-error' : 'login-2fa-hint'
+              }
+              disabled={isSubmitting}
+            />
+            {fieldErrors.code ? (
+              <p className="field-error" id="login-2fa-error">
+                {fieldErrors.code}
+              </p>
+            ) : (
+              <p className="field-hint" id="login-2fa-hint">
+                Challenge expires in 5 minutes.
+              </p>
+            )}
           </div>
-          <input
-            id="login-password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="Enter your password"
-            value={password}
-            onChange={(event) => {
-              setPassword(event.target.value);
-              clearFieldError('password');
-            }}
-            aria-invalid={Boolean(fieldErrors.password)}
-            aria-describedby={
-              fieldErrors.password ? 'login-password-error' : undefined
-            }
-            disabled={isSubmitting}
-          />
-          {fieldErrors.password && (
-            <p className="field-error" id="login-password-error">
-              {fieldErrors.password}
-            </p>
-          )}
-        </div>
 
-        <button className="btn trio-submit-btn" type="submit" disabled={isSubmitting}>
-          {isSubmitting ? 'Signing in…' : 'Log in'}
-        </button>
-      </form>
+          <button
+            className="btn trio-submit-btn"
+            type="submit"
+            disabled={isSubmitting}
+          >
+            {isSubmitting ? 'Verifying…' : 'Verify & log in'}
+          </button>
+
+          <button
+            className="trio-link-btn twofa-back-btn"
+            type="button"
+            onClick={handleBackToPassword}
+            disabled={isSubmitting}
+          >
+            ← Back to password
+          </button>
+        </form>
+      ) : (
+        <form
+          className="auth-form trio-form"
+          onSubmit={handlePasswordSubmit}
+          noValidate
+        >
+          <div className="field">
+            <label htmlFor="login-email">Email</label>
+            <input
+              id="login-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                clearFieldError('email');
+              }}
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={fieldErrors.email ? 'login-email-error' : undefined}
+              disabled={isSubmitting}
+            />
+            {fieldErrors.email && (
+              <p className="field-error" id="login-email-error">
+                {fieldErrors.email}
+              </p>
+            )}
+          </div>
+
+          <div className="field">
+            <div className="label-row">
+              <label htmlFor="login-password">Password</label>
+              <button
+                className="forgot-btn"
+                type="button"
+                disabled
+                aria-disabled="true"
+              >
+                <span>Forgot password?</span>
+                <span className="coming-soon-badge">Coming soon</span>
+              </button>
+            </div>
+            <input
+              id="login-password"
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              placeholder="Enter your password"
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                clearFieldError('password');
+              }}
+              aria-invalid={Boolean(fieldErrors.password)}
+              aria-describedby={
+                fieldErrors.password ? 'login-password-error' : undefined
+              }
+              disabled={isSubmitting}
+            />
+            {fieldErrors.password && (
+              <p className="field-error" id="login-password-error">
+                {fieldErrors.password}
+              </p>
+            )}
+          </div>
+
+          <button className="btn trio-submit-btn" type="submit" disabled={isSubmitting}>
+            {isSubmitting ? 'Signing in…' : 'Log in'}
+          </button>
+        </form>
+      )}
     </AuthShell>
   );
 }

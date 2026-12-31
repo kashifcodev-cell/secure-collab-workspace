@@ -13,7 +13,11 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import com.securecollab.backend.auth.EmailAlreadyUsedException;
 import com.securecollab.backend.auth.EmailNotVerifiedException;
 import com.securecollab.backend.auth.InvalidCredentialsException;
+import com.securecollab.backend.auth.InvalidTwoFactorCodeException;
 import com.securecollab.backend.auth.InvalidVerificationTokenException;
+import com.securecollab.backend.auth.TooManyTwoFactorAttemptsException;
+import com.securecollab.backend.auth.TwoFactorAlreadyEnabledException;
+import com.securecollab.backend.auth.TwoFactorStateException;
 import com.securecollab.backend.project.ProjectNotFoundException;
 
 @RestControllerAdvice
@@ -43,6 +47,30 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(InvalidVerificationTokenException.class)
 	public ResponseEntity<Map<String, String>> handleInvalidVerificationToken(InvalidVerificationTokenException ex) {
 		return ResponseEntity.badRequest()
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(TwoFactorAlreadyEnabledException.class)
+	public ResponseEntity<Map<String, String>> handleTwoFactorAlreadyEnabled(TwoFactorAlreadyEnabledException ex) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(TwoFactorStateException.class)
+	public ResponseEntity<Map<String, String>> handleTwoFactorState(TwoFactorStateException ex) {
+		return ResponseEntity.badRequest()
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(InvalidTwoFactorCodeException.class)
+	public ResponseEntity<Map<String, String>> handleInvalidTwoFactorCode(InvalidTwoFactorCodeException ex) {
+		return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(TooManyTwoFactorAttemptsException.class)
+	public ResponseEntity<Map<String, String>> handleTooManyTwoFactorAttempts(TooManyTwoFactorAttemptsException ex) {
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
 			.body(Map.of("error", ex.getMessage()));
 	}
 

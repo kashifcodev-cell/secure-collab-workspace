@@ -24,10 +24,16 @@ import jakarta.validation.Valid;
 public class AuthController {
 
 	private final AuthService authService;
+	private final TwoFactorService twoFactorService;
 	private final RefreshTokenCookieHelper cookieHelper;
 
-	public AuthController(AuthService authService, RefreshTokenCookieHelper cookieHelper) {
+	public AuthController(
+		AuthService authService,
+		TwoFactorService twoFactorService,
+		RefreshTokenCookieHelper cookieHelper
+	) {
 		this.authService = authService;
+		this.twoFactorService = twoFactorService;
 		this.cookieHelper = cookieHelper;
 	}
 
@@ -64,9 +70,52 @@ public class AuthController {
 	@PostMapping("/login")
 	public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
 		AuthService.AuthSessionResult result = authService.login(request);
+		if (result.loginResponse().requiresTwoFactor()) {
+			return ResponseEntity.ok(result.loginResponse());
+		}
 		return ResponseEntity.ok()
 			.header(HttpHeaders.SET_COOKIE, cookieHelper.createCookie(result.rawRefreshToken()).toString())
 			.body(result.loginResponse());
+	}
+
+	@PostMapping("/login/2fa")
+	public ResponseEntity<LoginResponse> completeTwoFactorLogin(@Valid @RequestBody TwoFactorLoginRequest request) {
+		AuthService.AuthSessionResult result = authService.completeTwoFactorLogin(
+			request.challengeToken(),
+			request.code()
+		);
+		return ResponseEntity.ok()
+			.header(HttpHeaders.SET_COOKIE, cookieHelper.createCookie(result.rawRefreshToken()).toString())
+			.body(result.loginResponse());
+	}
+
+	@PostMapping("/2fa/setup")
+	public TotpSetupResponse setupTwoFactor(
+		@AuthenticationPrincipal Jwt jwt,
+		@Valid @RequestBody TotpSetupRequest request
+	) {
+		return twoFactorService.setup(extractUserId(jwt), request.password());
+	}
+
+	@PostMapping("/2fa/enable")
+	public TotpEnableResponse enableTwoFactor(
+		@AuthenticationPrincipal Jwt jwt,
+		@Valid @RequestBody TotpEnableRequest request,
+		@CookieValue(name = RefreshTokenCookieHelper.COOKIE_NAME, required = false) String rawRefreshToken
+	) {
+		return new TotpEnableResponse(
+			twoFactorService.enable(extractUserId(jwt), request.code(), rawRefreshToken)
+		);
+	}
+
+	@PostMapping("/2fa/disable")
+	@ResponseStatus(HttpStatus.NO_CONTENT)
+	public void disableTwoFactor(
+		@AuthenticationPrincipal Jwt jwt,
+		@Valid @RequestBody TotpDisableRequest request,
+		@CookieValue(name = RefreshTokenCookieHelper.COOKIE_NAME, required = false) String rawRefreshToken
+	) {
+		twoFactorService.disable(extractUserId(jwt), request.password(), request.code(), rawRefreshToken);
 	}
 
 	@PostMapping("/refresh")
@@ -98,13 +147,15 @@ public class AuthController {
 
 	@GetMapping("/me")
 	public UserResponse me(@AuthenticationPrincipal Jwt jwt) {
-		UUID userId;
+		return authService.getCurrentUser(extractUserId(jwt));
+	}
+
+	private UUID extractUserId(Jwt jwt) {
 		try {
-			userId = UUID.fromString(jwt.getSubject());
+			return UUID.fromString(jwt.getSubject());
 		}
 		catch (IllegalArgumentException ex) {
 			throw new InvalidCredentialsException();
 		}
-		return authService.getCurrentUser(userId);
 	}
 }

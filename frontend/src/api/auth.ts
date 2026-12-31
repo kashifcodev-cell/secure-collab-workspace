@@ -2,14 +2,27 @@ export interface UserResponse {
   id: string;
   name: string;
   email: string;
+  twoFactorEnabled: boolean;
   createdAt: string;
 }
 
 export interface LoginResponse {
-  accessToken: string;
-  tokenType: string;
+  accessToken: string | null;
+  tokenType: string | null;
   expiresIn: number;
-  user: UserResponse;
+  user: UserResponse | null;
+  requiresTwoFactor: boolean;
+  challengeToken: string | null;
+}
+
+export interface TotpSetupResponse {
+  manualKey: string;
+  otpauthUri: string;
+  qrCodeDataUrl: string;
+}
+
+export interface TotpEnableResponse {
+  recoveryCodes: string[];
 }
 
 export interface MessageResponse {
@@ -135,6 +148,13 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
     return new ApiError(400, body?.error || fallbackMessage, fieldErrors);
   }
 
+  if (response.status === 429) {
+    return new ApiError(
+      429,
+      body?.error || 'Too many failed attempts. Please try again later.',
+    );
+  }
+
   if (response.status >= 500) {
     return new ApiError(
       response.status,
@@ -167,6 +187,10 @@ export async function requestJson<T>(url: string, options: RequestInit): Promise
 
   if (!response.ok) {
     throw await parseErrorResponse(response);
+  }
+
+  if (response.status === 204) {
+    return undefined as T;
   }
 
   return (await response.json()) as T;
@@ -296,6 +320,60 @@ export function loginUser(
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ email, password }),
+  });
+}
+
+export function completeTwoFactorLogin(
+  challengeToken: string,
+  code: string,
+): Promise<LoginResponse> {
+  return requestJson<LoginResponse>('/api/auth/login/2fa', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challengeToken, code }),
+  });
+}
+
+export function setupTwoFactor(
+  accessToken: string,
+  password: string,
+): Promise<TotpSetupResponse> {
+  return requestJson<TotpSetupResponse>('/api/auth/2fa/setup', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ password }),
+  });
+}
+
+export function enableTwoFactor(
+  accessToken: string,
+  code: string,
+): Promise<TotpEnableResponse> {
+  return requestJson<TotpEnableResponse>('/api/auth/2fa/enable', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ code }),
+  });
+}
+
+export function disableTwoFactor(
+  accessToken: string,
+  password: string,
+  code: string,
+): Promise<void> {
+  return requestJson<void>('/api/auth/2fa/disable', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({ password, code }),
   });
 }
 
