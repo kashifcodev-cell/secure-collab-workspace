@@ -80,6 +80,10 @@ public class ProjectMember {
 		return role;
 	}
 
+	public void changeRole(ProjectRole newRole) {
+		this.role = newRole;
+	}
+
 	public Instant getJoinedAt() {
 		return joinedAt;
 	}

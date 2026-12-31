@@ -37,4 +37,29 @@ public class EmailSenderService {
 			""".formatted(recipientName, verificationLink));
 		mailSender.send(message);
 	}
+
+	public void sendProjectInviteEmail(
+		String recipientEmail,
+		String projectName,
+		String inviterName,
+		String roleName,
+		String inviteLink
+	) {
+		SimpleMailMessage message = new SimpleMailMessage();
+		message.setFrom(fromAddress);
+		message.setTo(recipientEmail);
+		message.setSubject("You're invited to join " + projectName + " on TrioEngineer");
+		message.setText("""
+			Hi,
+
+			%s has invited you to join the project "%s" as %s on TrioEngineer.
+
+			Open the link below to accept or decline the invitation:
+
+			%s
+
+			This link expires in 7 days and can only be used once by %s.
+			""".formatted(inviterName, projectName, roleName, inviteLink, recipientEmail));
+		mailSender.send(message);
+	}
 }

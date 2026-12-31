@@ -12,6 +12,14 @@ public interface ProjectMemberRepository extends JpaRepository<ProjectMember, UU
 	@EntityGraph(attributePaths = "project")
 	List<ProjectMember> findByUserIdOrderByJoinedAtDesc(UUID userId);
 
-	@EntityGraph(attributePaths = "project")
+	@EntityGraph(attributePaths = { "project", "user" })
 	Optional<ProjectMember> findByProjectIdAndUserId(UUID projectId, UUID userId);
+
+	@EntityGraph(attributePaths = "user")
+	List<ProjectMember> findByProjectIdOrderByJoinedAtAsc(UUID projectId);
+
+	@EntityGraph(attributePaths = "user")
+	Optional<ProjectMember> findByIdAndProjectId(UUID id, UUID projectId);
+
+	boolean existsByProjectIdAndUserId(UUID projectId, UUID userId);
 }

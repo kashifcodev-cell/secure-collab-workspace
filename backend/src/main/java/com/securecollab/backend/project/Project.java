@@ -34,22 +34,34 @@ public class Project {
 	@JoinColumn(name = "created_by", nullable = false, updatable = false)
 	private User createdBy;
 
+	@Column(name = "join_code", nullable = false, unique = true, length = 32)
+	private String joinCode;
+
+	@Column(name = "join_code_updated_at", nullable = false)
+	private Instant joinCodeUpdatedAt;
+
 	@Column(name = "created_at", nullable = false, updatable = false)
 	private Instant createdAt;
 
 	protected Project() {
 	}
 
-	public Project(String name, String description, User createdBy) {
+	public Project(String name, String description, User createdBy, String joinCode) {
 		this.name = name;
 		this.description = description;
 		this.createdBy = createdBy;
+		this.joinCode = joinCode;
+		this.joinCodeUpdatedAt = Instant.now();
 	}
 
 	@PrePersist
 	void onCreate() {
+		Instant now = Instant.now();
 		if (this.createdAt == null) {
-			this.createdAt = Instant.now();
+			this.createdAt = now;
+		}
+		if (this.joinCodeUpdatedAt == null) {
+			this.joinCodeUpdatedAt = now;
 		}
 	}
 
@@ -67,6 +79,19 @@ public class Project {
 
 	public User getCreatedBy() {
 		return createdBy;
+	}
+
+	public String getJoinCode() {
+		return joinCode;
+	}
+
+	public Instant getJoinCodeUpdatedAt() {
+		return joinCodeUpdatedAt;
+	}
+
+	public void rotateJoinCode(String newJoinCode, Instant now) {
+		this.joinCode = newJoinCode;
+		this.joinCodeUpdatedAt = now;
 	}
 
 	public Instant getCreatedAt() {

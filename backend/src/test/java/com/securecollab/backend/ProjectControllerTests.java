@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
@@ -28,9 +29,13 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.securecollab.backend.auth.JwtService;
 import com.securecollab.backend.common.GlobalExceptionHandler;
+import com.securecollab.backend.common.RateLimitExceededException;
 import com.securecollab.backend.config.SecurityConfig;
 import com.securecollab.backend.project.CreateProjectRequest;
+import com.securecollab.backend.project.ProjectAccessDeniedException;
 import com.securecollab.backend.project.ProjectController;
+import com.securecollab.backend.project.ProjectInviteService;
+import com.securecollab.backend.project.ProjectJoinRequestService;
 import com.securecollab.backend.project.ProjectNotFoundException;
 import com.securecollab.backend.project.ProjectResponse;
 import com.securecollab.backend.project.ProjectRole;
@@ -49,6 +54,12 @@ class ProjectControllerTests {
 	@MockitoBean
 	private ProjectService projectService;
 
+	@MockitoBean
+	private ProjectInviteService inviteService;
+
+	@MockitoBean
+	private ProjectJoinRequestService joinRequestService;
+
 	@Test
 	void projectEndpointsRequireAuthentication() throws Exception {
 		UUID projectId = UUID.randomUUID();
@@ -62,6 +73,9 @@ class ProjectControllerTests {
 			.andExpect(status().isUnauthorized());
 
 		mockMvc.perform(get("/api/projects/{projectId}", projectId))
+			.andExpect(status().isUnauthorized());
+
+		mockMvc.perform(get("/api/projects/{projectId}/audit-logs", projectId))
 			.andExpect(status().isUnauthorized());
 	}
 
@@ -138,8 +152,9 @@ class ProjectControllerTests {
 	}
 
 	@Test
-	void getProjectReturnsProjectForMember() throws Exception {
+	void getProjectReturnsProjectForMemberAnd404ForNonMemberAcrossProjectEndpoints() throws Exception {
 		UUID memberId = UUID.randomUUID();
+		UUID outsiderId = UUID.randomUUID();
 		UUID ownerId = UUID.randomUUID();
 		UUID projectId = UUID.randomUUID();
 		Instant createdAt = Instant.parse("2026-12-29T13:00:00Z");
@@ -153,20 +168,58 @@ class ProjectControllerTests {
 			.andExpect(jsonPath("$.id").value(projectId.toString()))
 			.andExpect(jsonPath("$.name").value("Team App"))
 			.andExpect(jsonPath("$.role").value("ADMIN"));
+
+		when(projectService.getProjectForUser(outsiderId, projectId)).thenThrow(new ProjectNotFoundException());
+		when(projectService.listMembers(outsiderId, projectId)).thenThrow(new ProjectNotFoundException());
+		when(inviteService.listInvites(outsiderId, projectId)).thenThrow(new ProjectNotFoundException());
+		when(joinRequestService.listJoinRequests(outsiderId, projectId)).thenThrow(new ProjectNotFoundException());
+		when(projectService.listAuditLogs(outsiderId, projectId, 0, 20)).thenThrow(new ProjectNotFoundException());
+
+		String outsiderToken = createValidToken(outsiderId);
+		mockMvc.perform(get("/api/projects/{projectId}", projectId).header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/projects/{projectId}/members", projectId).header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/projects/{projectId}/invites", projectId).header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/projects/{projectId}/join-requests", projectId).header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken))
+			.andExpect(status().isNotFound());
+		mockMvc.perform(get("/api/projects/{projectId}/audit-logs", projectId).header(HttpHeaders.AUTHORIZATION, "Bearer " + outsiderToken))
+			.andExpect(status().isNotFound());
 	}
 
 	@Test
-	void getProjectReturnsNotFoundForNonMember() throws Exception {
-		UUID outsiderId = UUID.randomUUID();
+	void auditLogsEnforceOwnerOrAdminAndPagination() throws Exception {
+		UUID adminId = UUID.randomUUID();
+		UUID devId = UUID.randomUUID();
 		UUID projectId = UUID.randomUUID();
 
-		when(projectService.getProjectForUser(outsiderId, projectId))
-			.thenThrow(new ProjectNotFoundException());
+		when(projectService.listAuditLogs(devId, projectId, 0, 20))
+			.thenThrow(new ProjectAccessDeniedException("Only Owner and Admin can view the audit log."));
+		when(projectService.listAuditLogs(adminId, projectId, 1, 10))
+			.thenReturn(new PageImpl<>(List.of()));
 
-		mockMvc.perform(get("/api/projects/{projectId}", projectId)
-				.header(HttpHeaders.AUTHORIZATION, "Bearer " + createValidToken(outsiderId)))
-			.andExpect(status().isNotFound())
-			.andExpect(jsonPath("$.error").value("Project not found"));
+		mockMvc.perform(get("/api/projects/{projectId}/audit-logs", projectId)
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + createValidToken(devId)))
+			.andExpect(status().isForbidden());
+
+		mockMvc.perform(get("/api/projects/{projectId}/audit-logs?page=1&size=10", projectId)
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + createValidToken(adminId)))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.content").isArray());
+	}
+
+	@Test
+	void rateLimitExceededReturnsTooManyRequests() throws Exception {
+		UUID userId = UUID.randomUUID();
+		when(joinRequestService.submitJoinRequest(userId, "ABCD-EFGH-IJKL-MNOP"))
+			.thenThrow(new RateLimitExceededException("Too many join code attempts."));
+
+		mockMvc.perform(post("/api/projects/join-requests")
+				.header(HttpHeaders.AUTHORIZATION, "Bearer " + createValidToken(userId))
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"joinCode\":\"ABCD-EFGH-IJKL-MNOP\"}"))
+			.andExpect(status().isTooManyRequests());
 	}
 
 	private String createValidToken(UUID userId) {

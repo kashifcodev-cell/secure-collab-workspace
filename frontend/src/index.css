@@ -1330,3 +1330,144 @@ body {
     color: #f8fafc;
   }
 }
+
+.dashboard-side-col {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.invite-banner {
+  margin-bottom: 1.5rem;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  border-color: #93c5fd;
+}
+
+.invite-banner-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.project-details-wide {
+  max-width: 62rem;
+}
+
+.section-panel {
+  margin-top: 1.25rem;
+}
+
+.section-grid {
+  margin-top: 1.25rem;
+}
+
+.join-code-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.item-stack {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: 0.55rem;
+  background-color: #ffffff;
+  border: 1px solid #e5e7eb;
+}
+
+.item-row-col {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+@media (prefers-color-scheme: dark) {
+  .item-row {
+    background-color: #1e293b;
+    border-color: #334155;
+  }
+}
+
+.item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.item-title {
+  font-weight: 600;
+  font-size: 0.92rem;
+  word-break: break-word;
+}
+
+.item-sub {
+  font-size: 0.82rem;
+  color: #6b7280;
+  word-break: break-word;
+}
+
+@media (prefers-color-scheme: dark) {
+  .item-sub {
+    color: #94a3b8;
+  }
+}
+
+.item-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.role-select {
+  padding: 0.4rem 0.6rem;
+  border-radius: 0.45rem;
+  border: 1px solid #d1d5db;
+  background-color: #ffffff;
+  color: #111827;
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.role-select.full-width {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+}
+
+@media (prefers-color-scheme: dark) {
+  .role-select {
+    background-color: #0f172a;
+    border-color: #475569;
+    color: #f3f4f6;
+  }
+}
+
+.invite-form {
+  margin-bottom: 1rem;
+}
+
+.pagination-row {
+  margin-top: 0.9rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}

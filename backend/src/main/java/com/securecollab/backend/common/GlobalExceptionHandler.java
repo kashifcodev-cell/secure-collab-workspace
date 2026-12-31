@@ -18,6 +18,11 @@ import com.securecollab.backend.auth.InvalidVerificationTokenException;
 import com.securecollab.backend.auth.TooManyTwoFactorAttemptsException;
 import com.securecollab.backend.auth.TwoFactorAlreadyEnabledException;
 import com.securecollab.backend.auth.TwoFactorStateException;
+import com.securecollab.backend.project.InvalidInviteException;
+import com.securecollab.backend.project.InvalidJoinCodeException;
+import com.securecollab.backend.project.JoinRequestConflictException;
+import com.securecollab.backend.project.JoinRequestNotFoundException;
+import com.securecollab.backend.project.ProjectAccessDeniedException;
 import com.securecollab.backend.project.ProjectNotFoundException;
 
 @RestControllerAdvice
@@ -77,6 +82,36 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(ProjectNotFoundException.class)
 	public ResponseEntity<Map<String, String>> handleProjectNotFound(ProjectNotFoundException ex) {
 		return ResponseEntity.status(HttpStatus.NOT_FOUND)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(ProjectAccessDeniedException.class)
+	public ResponseEntity<Map<String, String>> handleProjectAccessDenied(ProjectAccessDeniedException ex) {
+		return ResponseEntity.status(HttpStatus.FORBIDDEN)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler({ InvalidInviteException.class, InvalidJoinCodeException.class })
+	public ResponseEntity<Map<String, String>> handleInvalidProjectTokenOrCode(RuntimeException ex) {
+		return ResponseEntity.badRequest()
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(JoinRequestConflictException.class)
+	public ResponseEntity<Map<String, String>> handleJoinRequestConflict(JoinRequestConflictException ex) {
+		return ResponseEntity.status(HttpStatus.CONFLICT)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(JoinRequestNotFoundException.class)
+	public ResponseEntity<Map<String, String>> handleJoinRequestNotFound(JoinRequestNotFoundException ex) {
+		return ResponseEntity.status(HttpStatus.NOT_FOUND)
+			.body(Map.of("error", ex.getMessage()));
+	}
+
+	@ExceptionHandler(RateLimitExceededException.class)
+	public ResponseEntity<Map<String, String>> handleRateLimitExceeded(RateLimitExceededException ex) {
+		return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
 			.body(Map.of("error", ex.getMessage()));
 	}
 

@@ -15,8 +15,10 @@ import { RegisterPage } from './components/RegisterPage.tsx';
 type View = 'login' | 'register' | 'dashboard';
 
 function App() {
-  // Access token is intentionally kept in React memory only (never localStorage).
+  // Access token and inviteToken are kept in React memory only (never localStorage or URL).
   const [accessToken, setAccessToken] = useState<string | null>(null);
+  const [pendingInviteToken, setPendingInviteToken] = useState<string | null>(null);
+  const [registerNotice, setRegisterNotice] = useState<string | null>(null);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [view, setView] = useState<View>('login');
   const [user, setUser] = useState<UserResponse | null>(null);
@@ -62,14 +64,22 @@ function App() {
       });
   }, [clearClientSession]);
 
-  // Handle email verification links (?verifyToken=...) or restore session on page refresh.
+  // Handle ?verifyToken=..., ?inviteToken=... (kept in memory only), or restore session.
   useEffect(() => {
     let active = true;
     const params = new URLSearchParams(window.location.search);
     const verifyToken = params.get('verifyToken');
+    const inviteToken = params.get('inviteToken');
+
+    if (verifyToken || inviteToken) {
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    if (inviteToken) {
+      setPendingInviteToken(inviteToken);
+    }
 
     if (verifyToken) {
-      window.history.replaceState({}, '', window.location.pathname);
       verifyEmail(verifyToken)
         .then((res) => {
           if (!active) {
@@ -113,12 +123,22 @@ function App() {
           setAccessToken(session.accessToken);
           setView('dashboard');
         } else {
+          if (inviteToken) {
+            setLoginNotice(
+              'Log in with your invited email to accept or decline the invite. New here? Register, verify your email, and open the invite link again.',
+            );
+          }
           setView('login');
         }
       })
       .catch(() => {
         if (!active) {
           return;
+        }
+        if (inviteToken) {
+          setLoginNotice(
+            'Log in with your invited email to accept or decline the invite. New here? Register, verify your email, and open the invite link again.',
+          );
         }
         setView('login');
       })
@@ -176,6 +196,7 @@ function App() {
     setPrefilledEmail(email);
     setLoginError(null);
     setAllowResendOnLogin(true);
+    setRegisterNotice(null);
     setLoginNotice(
       'Account created! Check your email for a verification link before logging in.',
     );
@@ -187,6 +208,7 @@ function App() {
     setLoginNotice(null);
     setLoginError(null);
     setAllowResendOnLogin(false);
+    setRegisterNotice(null);
     setUser(null);
     setSelectedProjectId(null);
     setDashboardError(null);
@@ -201,6 +223,7 @@ function App() {
     } catch {
       // Clear local session state even if the network request fails.
     } finally {
+      setPendingInviteToken(null);
       clearClientSession(null);
     }
   }
@@ -209,6 +232,14 @@ function App() {
     setLoginNotice(null);
     setLoginError(null);
     setAllowResendOnLogin(false);
+    if (pendingInviteToken) {
+      setPendingInviteToken(null);
+      setRegisterNotice(
+        'After registering and verifying your email, please open your project invite link again.',
+      );
+    } else {
+      setRegisterNotice(null);
+    }
     setView('register');
   }
 
@@ -216,6 +247,7 @@ function App() {
     setLoginNotice(null);
     setLoginError(null);
     setAllowResendOnLogin(false);
+    setRegisterNotice(null);
     setView('login');
   }
 
@@ -244,6 +276,7 @@ function App() {
   if (view === 'register') {
     return (
       <RegisterPage
+        notice={registerNotice}
         onRegistered={handleRegistered}
         onSwitchToLogin={handleSwitchToLogin}
       />
@@ -284,6 +317,8 @@ function App() {
           user={user}
           isLoadingUser={isLoadingUser}
           userError={dashboardError}
+          pendingInviteToken={pendingInviteToken}
+          onClearPendingInvite={() => setPendingInviteToken(null)}
           onRetryUser={handleRetryProfile}
           onSelectProject={(projectId) => setSelectedProjectId(projectId)}
           onUnauthorized={handleUnauthorized}

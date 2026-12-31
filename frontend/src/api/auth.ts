@@ -158,7 +158,7 @@ async function parseErrorResponse(response: Response): Promise<ApiError> {
   if (response.status >= 500) {
     return new ApiError(
       response.status,
-      'Could not reach the backend server. Please make sure it is running and try again.',
+      body?.error || 'Something went wrong on the server. Please try again.',
     );
   }
 

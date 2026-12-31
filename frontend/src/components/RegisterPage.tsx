@@ -9,6 +9,7 @@ import {
 import { AuthShell } from './AuthShell.tsx';
 
 interface RegisterPageProps {
+  notice?: string | null;
   onRegistered: (email: string) => void;
   onSwitchToLogin: () => void;
 }
@@ -19,6 +20,7 @@ const MIN_PASSWORD_LENGTH = 8;
 const MAX_PASSWORD_UTF8_BYTES = 72;
 
 export function RegisterPage({
+  notice = null,
   onRegistered,
   onSwitchToLogin,
 }: RegisterPageProps) {
@@ -104,6 +106,10 @@ export function RegisterPage({
   const banner = formError ? (
     <div className="alert alert-error trio-alert" role="alert">
       {formError}
+    </div>
+  ) : notice ? (
+    <div className="alert alert-success trio-alert" role="status">
+      {notice}
     </div>
   ) : null;
 
